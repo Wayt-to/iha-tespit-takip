@@ -21,5 +21,10 @@ def run_tracking(source, weights=DEFAULT_WEIGHTS, conf=0.25, tracker="bytetrack.
     raise NotImplementedError("Kişi 3 dolduracak")
 
 
+def son_istatistik() -> dict:
+    """Son run_tracking çağrısının istatistikleri: {"benzersiz_id": n, "fps": x, "kare": k}"""
+    raise NotImplementedError("Kişi 3 dolduracak")
+
+
 if __name__ == "__main__":
     raise NotImplementedError("Kişi 3: argparse ile CLI ekle")

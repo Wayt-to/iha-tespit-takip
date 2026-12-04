@@ -1,43 +1,74 @@
 # 👥 Görev Dağılımı (1 Hafta)
 
-> Ajanlar için teknik sözleşme ve dosya sahipliği: [`AGENTS.md`](AGENTS.md)
+> Ajanlar için teknik sözleşme: [`AGENTS.md`](AGENTS.md) · Rapor/sunum paylaşımı: [`docs/BOLUM_PAYLASIMI.md`](docs/BOLUM_PAYLASIMI.md)
 
-| Rol | Kişi | Branch | GitHub Issue |
-|---|---|---|---|
-| 🗂️ **Kişi 1 — Veri** | `__________` | `veri` | Kişi 1 issue'su |
-| 🧠 **Kişi 2 — Model** | `__________` | `model` | Kişi 2 issue'su |
-| 🎯 **Kişi 3 — Takip & Arayüz** | `__________` | `takip-arayuz` | Kişi 3 issue'su |
+## Ajan Sistemi
 
-## 🗂️ Kişi 1 — Veri
-- [ ] **Gün 1:** Roboflow Universe'ten drone veri setini YOLO formatında indir, ekibin Drive klasörüne koy
-- [ ] **Gün 1:** `data/data.yaml` (tek sınıf: `drone`) → **Kişi 2'ye ilet**
-- [ ] **Gün 1–2:** `scripts/prepare_data.py`: veri sayıları, bozuk etiket kontrolü
-- [ ] **Gün 2:** `notebooks/01_veri_analizi.ipynb`: örnek görseller, bbox boyut dağılımı
-- [ ] **Gün 2–3:** 2–3 test videosu bul, Drive'a koy → **Kişi 3'e ilet**
-- [ ] **Gün 6:** `docs/rapor/01_giris_veri.md`
+Her kişinin bilgisayarında **1 şef ajan + 3 alt ajan** çalışır. Şef planlar, alt ajanlara iş verir ve git işlerini yapar. Alt ajanlar sadece kendi dosyalarına yazar.
 
-## 🧠 Kişi 2 — Model
-- [ ] **Gün 1:** `notebooks/02_egitim_colab.ipynb`: Colab + Drive + ultralytics kurulumu
-- [ ] **Gün 2:** YOLO11n eğitimi (50 epoch, 640px) → `best.pt`'yi Drive'a koy → **Kişi 3'e ilet**
-- [ ] **Gün 3:** `scripts/evaluate.py` → `results/metrics/metrics.csv` + grafikler `results/figures/`
-- [ ] **Gün 5:** (Zaman kalırsa) `yolo11s` ile karşılaştırma
-- [ ] **Gün 6:** `docs/rapor/02_yontem_deneyler.md`
+```
+Kişi 1 · Şef (ekip/kisi-1-veri/AGENT.md)
+ ├─ k1-veri-toplayici      veri seti indirme, data.yaml, test videoları
+ ├─ k1-veri-analisti       veri kontrolü, analiz notebook'u, veri grafikleri
+ └─ k1-rapor-yazari        Rapor 1–3, slayt 1–4
 
-## 🎯 Kişi 3 — Takip & Arayüz
-- [ ] **Gün 1–2:** `scripts/track.py`: hazır `yolo11n.pt` ile ByteTrack takibi (best.pt'yi bekleme)
-- [ ] **Gün 2–3:** `app.py`: Streamlit arayüzü (video yükle → işle → izle/indir)
-- [ ] **Gün 4:** `best.pt` ile test videolarını işle, çıktıları kaydet
-- [ ] **Gün 5:** Başarılı/başarısız örneklerin ekran görüntüleri
-- [ ] **Gün 6:** `docs/rapor/03_sonuclar.md` + `docs/sunum/`
-- [ ] **Gün 7:** Demo videosu
+Kişi 2 · Şef (ekip/kisi-2-model/AGENT.md)
+ ├─ k2-egitim-muhendisi    Colab eğitim notebook'u (yolo11n + yolo11s)
+ ├─ k2-degerlendirici      evaluate.py, metrics.csv, karşılaştırma, hata analizi
+ └─ k2-rapor-yazari        Rapor 4–5, slayt 5–7 ve 12
 
-## 🔗 Herkes
-- [ ] **Gün 7:** Rapor bölümlerini birleştir, son okuma, teslim
-- Her gün grupta kısa mesaj: "bugün ne yaptım / neye takıldım"
+Kişi 3 · Şef (ekip/kisi-3-takip-arayuz/AGENT.md)
+ ├─ k3-takip-gelistirici   track.py (ByteTrack), tracker karşılaştırması
+ ├─ k3-arayuz-gelistirici  app.py (Streamlit)
+ └─ k3-rapor-sunum         Rapor 6–8, slayt 8–11, demo senaryosu
+```
+
+**Başlatma:** repoyu indir → Claude Code'u repo klasöründe aç → `/basla 1` (ya da 2, 3). Ortam kurulumu, branch, senkron ve görevler otomatik başlar.
+
+---
+
+## 🗂️ Kişi 1 — Veri · `__________`
+**Branch:** `veri` · **Issue:** #1
+
+| Alan | Sorumluluk |
+|---|---|
+| Kod | `scripts/download_data.py`, `scripts/prepare_data.py`, `data/data.yaml`, `notebooks/01_veri_analizi.ipynb` |
+| Teslim | **Gün 1 öğlen:** veri seti (Drive) + `data.yaml` (PR) → Kişi 2 · **Gün 2:** 2–3 test videosu (Drive `videolar/`) → Kişi 3 |
+| Rapor | 1. Giriş · 2. İlgili Çalışmalar · 3. Veri Seti |
+| Sunum | Slayt 1–4 |
+| İnsan işi | Roboflow hesabı + API anahtarı (`.env`), veri seti seçimini onaylama, Drive'a yükleme |
+
+## 🧠 Kişi 2 — Model · `__________`
+**Branch:** `model` · **Issue:** #2
+
+| Alan | Sorumluluk |
+|---|---|
+| Kod | `notebooks/02_egitim_colab.ipynb`, `scripts/evaluate.py` |
+| Teslim | **Gün 1 gece / Gün 2 sabah:** `best.pt` (Drive) → Kişi 3 · **Gün 3:** `metrics.csv` + grafikler (PR) |
+| Deney | **YOLO11n ve YOLO11s karşılaştırması (zorunlu)** |
+| Rapor | 4. Yöntem (YOLO11) · 5. Deneyler ve Sonuçlar |
+| Sunum | Slayt 5–7 ve 12 |
+| İnsan işi | Notebook'u Colab'da çalıştırma (eğitim 30 dk–1,5 saat), `best.pt`'yi Drive'a ve `models/weights/`'e koyma |
+
+## 🎯 Kişi 3 — Takip & Arayüz · `__________`
+**Branch:** `takip-arayuz` · **Issue:** #3
+
+| Alan | Sorumluluk |
+|---|---|
+| Kod | `scripts/track.py`, `app.py` |
+| Teslim | **Gün 1–2:** `track.py` (PR) · **Gün 2–3:** çalışan arayüz · **Gün 4:** işlenmiş videolar + ekran görüntüleri |
+| Deney | ByteTrack ve BoT-SORT karşılaştırması |
+| Rapor | 6. Takip (ByteTrack) · 7. Sistem ve Arayüz · 8. Takip Sonuçları |
+| Sunum | Slayt 8–11 (demo dahil) |
+| İnsan işi | `best.pt` ve videoları Drive'dan indirme, 30–60 sn demo ekran kaydı |
+
+## 🔗 Ortak
+- Rapor: Özet, 9. Sonuç, 10. Kaynakça (herkes kendi kaynağını ekler)
+- PR'ları **insanlar** merge eder (ajanlar etmez): başkasının PR'ına kısa bakıp merge edin
+- **Gün 7:** birleştirme, prova, teslim
 
 ## Kim Kime Ne Verecek
 ```
-Kişi 1 ──(data.yaml + veri seti, Gün 1)──► Kişi 2
-Kişi 1 ──(test videoları, Gün 3)─────────► Kişi 3
-Kişi 2 ──(best.pt, Gün 2-3)──────────────► Kişi 3
+Kişi 1 ──(veri seti + data.yaml, Gün 1 öğlen)──► Kişi 2 ──(best.pt, Gün 1 gece/Gün 2)──► Kişi 3
+Kişi 1 ──(test videoları, Gün 2)─────────────────────────────────────────────────────► Kişi 3
 ```

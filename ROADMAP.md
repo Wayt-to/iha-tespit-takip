@@ -1,53 +1,50 @@
 # 🛩️ İHA Tespit ve Takip Sistemi — 1 Haftalık Yol Haritası
 
-> **Amaç:** Hazır bir drone veri setiyle YOLO modelini eğitmek, videoda İHA'ları tespit edip ID vererek takip etmek.
-> **Süre:** 7 gün · **Ekip:** 3 kişi → bkz. [`GOREV_DAGILIMI.md`](GOREV_DAGILIMI.md)
+> **Amaç:** Hazır bir drone veri setiyle YOLO11'i eğitmek, videoda İHA'ları tespit edip ID vererek takip etmek ve bunu bir web arayüzüyle göstermek.
+> **Süre:** 7 gün · **Ekip:** 3 kişi (her birinde 1 şef + 3 alt ajan) → [`GOREV_DAGILIMI.md`](GOREV_DAGILIMI.md)
 
-## Basit Mimari
+## Mimari
 
 ```
-Video → YOLO11n (bizim eğittiğimiz) → ByteTrack (hazır) → bbox + ID'li çıktı videosu
+Video → YOLO11n/s (bizim eğittiğimiz) → ByteTrack (hazır) → bbox + ID'li çıktı videosu → Streamlit arayüzü
 ```
 
 ## Kullanılacaklar (hepsi hazır, sıfırdan yazmıyoruz)
 
 - **Veri:** Roboflow Universe'ten YOLO formatında hazır bir "drone detection" veri seti
-- **Model:** Ultralytics YOLO11n (veya YOLOv8n), ön-eğitimli ağırlıktan fine-tune
-- **Takip:** Ultralytics içindeki ByteTrack (`model.track(...)` tek satır)
-- **Eğitim:** Google Colab (ücretsiz GPU)
+- **Model:** Ultralytics YOLO11n (ana) ve YOLO11s (karşılaştırma), ön-eğitimli ağırlıktan ince ayar
+- **Takip:** Ultralytics içindeki ByteTrack (BoT-SORT ile karşılaştırma)
+- **Eğitim:** Google Colab T4 GPU (yedek: Kaggle). Süre: ~2k görüntü 20–30 dk, ~5k görüntü ~1 saat
+- **Arayüz:** Streamlit
 
 ## Günlük Plan
 
-| Gün | Yapılacak | Çıktı |
+| Gün | Kişi 1 (Veri) | Kişi 2 (Model) | Kişi 3 (Takip & Arayüz) |
+|---|---|---|---|
+| **1** | Veri seti + `data.yaml` → **öğlen** PR | Colab notebook; **akşam yolo11n eğitimi** | `track.py` (hazır yolo11n.pt ile) |
+| **2** | Veri analizi + test videoları | `best.pt` → Drive; **yolo11s eğitimi** | `app.py` (Streamlit) |
+| **3** | Literatür taraması | `evaluate.py`, metrics.csv, n ve s karşılaştırması | `best.pt` entegrasyonu |
+| **4** | Rapor 1–3 taslağı | Grafikler + hata analizi | Test videoları işlenir, ekran görüntüleri |
+| **5** | Tampon / eksikler | Tampon (ör. imgsz 960 denemesi) | ByteTrack ve BoT-SORT karşılaştırması, demo kaydı |
+| **6** | Rapor + slayt 1–4 | Rapor + slayt 5–7, 12 | Rapor + slayt 8–11 |
+| **7** | **Ortak:** Özet, Sonuç, Kaynakça, birleştirme, prova, teslim | | |
+
+## Kilometre Taşları
+
+| # | Ne zaman | Kontrol |
 |---|---|---|
-| **1** | Veri setini seç ve indir, Colab'da ortamı kur, deneme amaçlı hazır modelle bir video çalıştır | Veri hazır, ortam çalışıyor |
-| **2** | Modeli eğit (~50 epoch, 640px) | `best.pt` |
-| **3** | Test setinde sonuçları al (mAP, precision, recall) ve grafikleri kaydet | Metrik tablosu + grafikler |
-| **4** | Eğitilmiş model + ByteTrack ile test videolarında takip yap, çıktı videolarını kaydet | Takip videoları |
-| **5** | (Varsa) iyileştirme: daha fazla epoch veya `yolo11s` ile karşılaştırma | Karşılaştırma tablosu |
-| **6** | Rapor + sunum yazımı | Taslak rapor/sunum |
-| **7** | Son kontrol, demo videosu, teslim | ✅ Teslim |
-
-## Rapor İskeleti (kısa)
-
-1. Giriş — problem ve amaç
-2. Veri seti — kaynak, görüntü sayısı, örnek görseller
-3. Yöntem — YOLO (kısaca nasıl çalışır), ByteTrack (kısaca)
-4. Deneyler — eğitim ayarları, metrikler, grafikler (loss, PR eğrisi, confusion matrix)
-5. Sonuçlar — örnek tespit/takip görüntüleri, başarılı ve başarısız örnekler
-6. Sonuç ve gelecek çalışmalar
+| M1 | Gün 1 öğlen | `data.yaml` main'de |
+| M2 | Gün 2 sabah | `best.pt` (yolo11n) Drive'da |
+| M3 | Gün 3 | `metrics.csv` (n ve s) + arayüz çalışıyor |
+| M4 | Gün 4 | Tüm test videoları işlendi |
+| M5 | Gün 6 | Tüm rapor bölümleri + slaytlar dolu |
+| M6 | Gün 7 | Teslim ✅ |
 
 ## Temel Komutlar
 
 ```bash
-pip install ultralytics
-
-# Eğitim
-yolo detect train data=data.yaml model=yolo11n.pt epochs=50 imgsz=640
-
-# Değerlendirme
-yolo detect val model=runs/detect/train/weights/best.pt data=data.yaml
-
-# Takip
-yolo track model=runs/detect/train/weights/best.pt source=video.mp4 tracker=bytetrack.yaml save=True
+bash scripts/setup_env.sh                       # ortam kurulumu
+bash scripts/git_durum.sh                       # ekip senkron durumu
+python scripts/track.py --source data/videos/x.mp4
+streamlit run app.py
 ```

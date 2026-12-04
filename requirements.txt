@@ -3,3 +3,6 @@ opencv-python
 matplotlib
 pandas
 streamlit
+roboflow
+python-dotenv
+yt-dlp
