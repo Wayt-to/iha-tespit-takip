@@ -40,9 +40,16 @@ with st.sidebar:
     tracker = TRACKERLAR[tracker_adi]
 
     st.subheader("Model")
-    if WEIGHTS.is_file():
-        weights = str(WEIGHTS)
-        st.success(f"Eğitilmiş model: `{WEIGHTS.relative_to(ROOT)}`")
+    # models/weights/ içindeki tüm .pt dosyaları seçilebilir; best.pt varsa varsayılan odur
+    secenekler = sorted(WEIGHTS.parent.glob("*.pt"), key=lambda p: (p != WEIGHTS, p.name)) \
+        if WEIGHTS.parent.is_dir() else []
+    if secenekler:
+        secili = st.selectbox("Ağırlık dosyası", secenekler, format_func=lambda p: p.name)
+        weights = str(secili)
+        if secili == WEIGHTS:
+            st.success(f"Eğitilmiş model: `{WEIGHTS.relative_to(ROOT)}`")
+        else:
+            st.info(f"Ekibin modeli değil, deneme amaçlı: `{secili.name}`")
     else:
         weights = FALLBACK_WEIGHTS
         st.warning("Eğitilmiş model yok, yolo11n.pt kullanılıyor "
