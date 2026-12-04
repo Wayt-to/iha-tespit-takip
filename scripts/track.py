@@ -21,10 +21,12 @@ Notlar:
   libx264'e dönüştürülür.
 """
 import argparse
+import os
 import shutil
 import subprocess
 import sys
 import time
+import uuid
 from collections import defaultdict, deque
 from pathlib import Path
 
@@ -171,6 +173,9 @@ def takip_akisi(source, weights=DEFAULT_WEIGHTS, conf=0.25, tracker="bytetrack.y
     device = _cihaz_sec()
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     cikti = OUTPUT_DIR / f"{ad}_{Path(tracker).stem}.mp4"
+    # Aynı anda aynı videoyu işleyen iki çağrı (ör. iki sekme + CLI) aynı dosyayı bozmasın:
+    # önce işleme özel geçici dosyaya yaz, bitince tek hamlede yerine koy.
+    gecici = cikti.with_name(f".{cikti.stem}.{os.getpid()}.{uuid.uuid4().hex[:8]}.mp4")
 
     # Girdi FPS'i (çıktı videosu aynı hızda oynasın) ve toplam kare sayısı
     giris_fps, toplam = 30.0, 0
@@ -196,7 +201,7 @@ def takip_akisi(source, weights=DEFAULT_WEIGHTS, conf=0.25, tracker="bytetrack.y
             frame = _ciz(frame, r.boxes, izler)
             if yazici is None:
                 h, w = frame.shape[:2]
-                yazici, codec = _yazici_ac(cikti, giris_fps, (w, h))
+                yazici, codec = _yazici_ac(gecici, giris_fps, (w, h))
             yazici.write(frame)
             kare += 1
             gecen = time.perf_counter() - t0
@@ -205,12 +210,15 @@ def takip_akisi(source, weights=DEFAULT_WEIGHTS, conf=0.25, tracker="bytetrack.y
     finally:
         if yazici is not None:
             yazici.release()
+        if sys.exc_info()[0] is not None or kare == 0:
+            gecici.unlink(missing_ok=True)  # yarım kalan dosyayı bırakma
     sure = time.perf_counter() - t0
 
     if kare == 0:
         raise RuntimeError(f"Kaynaktan hiç kare okunamadı: {src}")
     if codec != "avc1":
-        _h264_donustur(cikti)
+        _h264_donustur(gecici)
+    gecici.replace(cikti)  # atomik
 
     _son_istatistik = {"benzersiz_id": len(benzersiz),
                        "fps": round(kare / sure, 2) if sure > 0 else 0.0,
