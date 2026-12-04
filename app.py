@@ -9,7 +9,9 @@ import edilip çağrılır.
     streamlit run app.py
 """
 import hashlib
+import queue
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -25,6 +27,11 @@ VIDEO_DIR = ROOT / "data" / "videos"
 UPLOAD_DIR = Path(tempfile.gettempdir()) / "iha_takip_yuklenen"
 VIDEO_TURLERI = ["mp4", "avi", "mov"]
 EKRAN_GENISLIGI = 960  # canlı görüntü için en fazla piksel genişliği
+EKRAN_FPS = 30         # canlı görüntü hedefi; daha yüksek FPS'li videolarda kareler seyreltilir
+JPEG_KALITE = 80
+KUYRUK_KARE = 60       # işleme ile ekran arasındaki tampon (kare)
+BASLANGIC_TAMPON = 0.3 # sn; ilk karelerde işleme dalgalanmasını emmek için
+METRIK_ARALIGI = 0.5   # sn; metrik/tablo güncelleme aralığı
 TRACKERLAR = {"ByteTrack": "bytetrack.yaml", "BoT-SORT": "botsort.yaml"}
 
 st.set_page_config(page_title="İHA Tespit ve Takip", layout="wide")
@@ -119,62 +126,116 @@ def _yon_adi(aci: float) -> str:
     return adlar[int(((aci + 22.5) % 360) // 45)]
 
 
+def _uretici(kuyruk: queue.Queue, dur: threading.Event, ayar: dict):
+    """Arka plan iş parçacığı: kareleri işler, ekran için küçültüp JPEG'e çevirir, kuyruğa koyar.
+
+    Ekrana basma (Streamlit) ile model/takip ayrı iş parçacıklarında çalıştığı için yavaş bir
+    kare görüntüyü dondurmaz. Kuyruk doluysa bekler (geri basınç); `dur` gelince temiz kapanır.
+    Kuyruğa son olarak ("bitti", çıktı_yolu, istatistik, meşgul_süre) ya da ("hata", e) konur.
+    """
+    mesgul = 0.0  # kuyrukta bekleme hariç işleme süresi
+    akis = takip_akisi(**ayar)
+    try:
+        t = time.perf_counter()
+        for d in akis:
+            kare = d["kare"]
+            if kare.shape[1] > EKRAN_GENISLIGI:  # tarayıcıya giden veriyi küçült
+                olcek = EKRAN_GENISLIGI / kare.shape[1]
+                kare = cv2.resize(kare, None, fx=olcek, fy=olcek, interpolation=cv2.INTER_AREA)
+            d["jpeg"] = cv2.imencode(".jpg", kare, [cv2.IMWRITE_JPEG_QUALITY, JPEG_KALITE])[1].tobytes()
+            d["kare"] = None  # büyük diziyi kuyrukta taşıma
+            mesgul += time.perf_counter() - t
+            while not dur.is_set():
+                try:
+                    kuyruk.put(("kare", d), timeout=0.1)
+                    break
+                except queue.Full:
+                    continue
+            if dur.is_set():
+                return
+            t = time.perf_counter()
+        kuyruk.put(("bitti", son_cikti(), son_istatistik(), mesgul))
+    except Exception as e:  # noqa: BLE001 — hatayı ana iş parçacığına ilet
+        kuyruk.put(("hata", e))
+    finally:
+        akis.close()  # yarıda kalırsa track.py geçici dosyayı temizler
+
+
 def _canli_oynat():
     """Video yüklenir yüklenmez kareleri işleyip videonun kendi hızında gösterir.
 
-    İşleme videodan hızlıysa kareler arasında beklenir (gerçek zamanlı oynatma);
-    yavaşsa gecikmeyi kapatmak için bazı kareler ekranda atlanır (kayda hepsi yazılır).
+    İşleme arka planda yapılır; bu döngü sadece zamanı gelen kareyi ekrana basar. Ekran en
+    fazla EKRAN_FPS kez/sn güncellenir (60 FPS videoda tarayıcıyı boğmamak için); geride
+    kalınırsa eski kareler atlanır. Kayıt videosuna her durumda bütün kareler yazılır.
     """
-    t0 = time.perf_counter()
-    son_metrik, uyku = 0.0, 0.0  # uyku: gerçek zamanlı oynatma için beklenen toplam süre
-    for d in takip_akisi(video_yolu, weights=weights, conf=conf, tracker=tracker,
-                         vektor=vektor):
-        hedef = t0 + (d["no"] - 1) / d["giris_fps"]  # bu karenin ekranda görünmesi gereken an
-        simdi = time.perf_counter()
-        son_kare = d["toplam"] and d["no"] >= d["toplam"]
-        if simdi < hedef:
-            time.sleep(hedef - simdi)
-            uyku += hedef - simdi
-        elif simdi - hedef > 1.0 / d["giris_fps"] and not son_kare:
-            continue  # gerideyiz: bu kareyi ekranda atla
-        kare = d["kare"]
-        if kare.shape[1] > EKRAN_GENISLIGI:  # tarayıcıya giden veriyi küçült
-            olcek = EKRAN_GENISLIGI / kare.shape[1]
-            kare = cv2.resize(kare, None, fx=olcek, fy=olcek, interpolation=cv2.INTER_AREA)
-        canli.image(kare, channels="BGR", output_format="JPEG", width="stretch")
-        if time.perf_counter() - son_metrik > 0.25 or son_kare:
-            son_metrik = time.perf_counter()
-            sn, top = d["no"] / d["giris_fps"], (d["toplam"] or 0) / d["giris_fps"]
-            durum.caption(f"▶ {sn:.1f} / {top:.1f} sn · {tracker_adi} · güven ≥ {conf:.2f}")
-            k_id.metric("Benzersiz İHA (ID)", d["benzersiz_id"])
-            isleme = time.perf_counter() - t0 - uyku
-            k_fps.metric("İşleme hızı (FPS)", f"{d['no'] / isleme:.1f}" if isleme > 0 else "-",
-                         help="Bekleme hariç: model + takip + çizim hızı.")
-            k_kare.metric("Kare", f"{d['no']}/{d['toplam'] or '?'}")
-            if vektor and d["hareket"]:
-                k_tablo.dataframe(
-                    [{"ID": i, "Hız (px/sn)": round(h["hiz"]), "Yön (°)": round(h["aci"]),
-                      "Yön": _yon_adi(h["aci"]) if h["hiz"] >= MIN_HIZ else "duruyor"}
-                     for i, h in sorted(d["hareket"].items())],
-                    hide_index=True, width="stretch")
-    return time.perf_counter() - t0, uyku
+    kuyruk = queue.Queue(maxsize=KUYRUK_KARE)
+    dur = threading.Event()
+    ayar = dict(source=video_yolu, weights=weights, conf=conf, tracker=tracker, vektor=vektor)
+    is_parcacigi = threading.Thread(target=_uretici, args=(kuyruk, dur, ayar), daemon=True)
+    is_parcacigi.start()
+
+    t0 = None            # ilk kare gelince saat başlar (model yükleme süresi sayılmaz)
+    son_metrik = 0.0
+    gosterilen = 0
+    try:
+        while True:
+            mesaj = kuyruk.get()
+            if mesaj[0] == "hata":
+                raise mesaj[1]
+            if mesaj[0] == "bitti":
+                _, cikti, ist, mesgul = mesaj
+                return cikti, ist, mesgul, time.perf_counter() - (t0 or time.perf_counter()), gosterilen
+            d = mesaj[1]
+            fps = d["giris_fps"]
+            if t0 is None:
+                t0 = time.perf_counter() + BASLANGIC_TAMPON
+            hedef = t0 + (d["no"] - 1) / fps  # bu karenin ekranda görünmesi gereken an
+            simdi = time.perf_counter()
+            son_kare = bool(d["toplam"]) and d["no"] >= d["toplam"]
+            if simdi < hedef:
+                time.sleep(hedef - simdi)
+            elif simdi - hedef > 1.0 / fps and not kuyruk.empty() and not son_kare:
+                continue  # gerideyiz ve sırada yeni kare var: bunu atla
+            # Ekran hızı sınırı: eşit aralıklı seyreltme (60 FPS -> her 2. kare) akıcı görünür;
+            # saate dayalı sınır ms'lik oynamalarda gereksiz kare atıyordu.
+            adim = max(1, round(fps / EKRAN_FPS))
+            if (d["no"] - 1) % adim and not son_kare:
+                continue
+            simdi = time.perf_counter()
+            canli.image(d["jpeg"], width="stretch")
+            gosterilen += 1
+            if simdi - son_metrik > METRIK_ARALIGI or son_kare:
+                son_metrik = simdi
+                sn, top = d["no"] / fps, (d["toplam"] or 0) / fps
+                durum.caption(f"▶ {sn:.1f} / {top:.1f} sn · {tracker_adi} · güven ≥ {conf:.2f}")
+                k_id.metric("Benzersiz İHA (ID)", d["benzersiz_id"])
+                k_fps.metric("Kaynak / ekran FPS", f"{fps:.0f} / {fps / max(1, round(fps / EKRAN_FPS)):.0f}",
+                             help="Ekran en fazla EKRAN_FPS kez/sn güncellenir; kayda tüm kareler yazılır.")
+                k_kare.metric("Kare", f"{d['no']}/{d['toplam'] or '?'}")
+                if vektor and d["hareket"]:
+                    k_tablo.dataframe(
+                        [{"ID": i, "Hız (px/sn)": round(h["hiz"]), "Yön (°)": round(h["aci"]),
+                          "Yön": _yon_adi(h["aci"]) if h["hiz"] >= MIN_HIZ else "duruyor"}
+                         for i, h in sorted(d["hareket"].items())],
+                        hide_index=True, width="stretch")
+    finally:
+        dur.set()  # sayfa yenilenir/ayar değişirse arka plan işini durdur
 
 
 if sonuc is None or tekrar:
     try:
-        sure, uyku = _canli_oynat()
-        cikti = son_cikti()
-        ist = son_istatistik()
-        if sure - uyku > 0:  # track.py'nin FPS'i beklemeyi de içerir; bekleme hariç hesapla
-            ist["fps"] = round(ist["kare"] / (sure - uyku), 2)
+        cikti, ist, mesgul, sure, gosterilen = _canli_oynat()
+        if mesgul > 0:  # bekleme hariç saf işleme hızı (model + takip + çizim + JPEG)
+            ist["fps"] = round(ist["kare"] / mesgul, 2)
     except Exception as e:  # noqa: BLE001 — arayüzde hatayı göster, çökme
         st.error(f"İşleme sırasında hata: {e}")
         st.stop()
     # Aynı video+tracker aynı dosyaya yazılır; farklı conf'lar birbirini ezmesin diye bellekte tut
     sonuc = {"video": Path(cikti).read_bytes(), "ad": Path(cikti).name,
-             "yol": str(cikti), "sure": sure, **ist}
+             "yol": str(cikti), "sure": sure, "gosterilen": gosterilen, **ist}
     st.session_state.sonuclar[anahtar] = sonuc
-    durum.success("Video bitti. Kayıtlı sonuç aşağıda.")
+    durum.success(f"Video bitti ({gosterilen} kare ekrana basıldı, "
+                  f"{gosterilen / sure if sure > 0 else 0:.1f} FPS). Kayıtlı sonuç aşağıda.")
     k_id.empty(); k_fps.empty(); k_kare.empty(); k_tablo.empty()
 
 st.subheader("Kayıtlı sonuç")

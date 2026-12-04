@@ -214,6 +214,17 @@ def _tracker_cfg(tracker: str, conf: float) -> tuple:
     return str(gecici), low
 
 
+def _eski_gecicileri_sil(saat: float = 1.0):
+    """Süreç öldürülünce (ör. sunucu yeniden başlatma) kalan yarım geçici dosyaları siler."""
+    sinir = time.time() - saat * 3600
+    for f in OUTPUT_DIR.glob(".*.mp4"):
+        try:
+            if f.stat().st_mtime < sinir:
+                f.unlink()
+        except OSError:
+            pass
+
+
 def takip_akisi(source, weights=DEFAULT_WEIGHTS, conf=0.25, tracker="bytetrack.yaml",
                 vektor=True):
     """Kare kare takip yapan üreteç (app.py'de canlı gösterim için).
@@ -240,6 +251,7 @@ def takip_akisi(source, weights=DEFAULT_WEIGHTS, conf=0.25, tracker="bytetrack.y
     # Aynı anda aynı videoyu işleyen iki çağrı (ör. iki sekme + CLI) aynı dosyayı bozmasın:
     # önce işleme özel geçici dosyaya yaz, bitince tek hamlede yerine koy.
     gecici = cikti.with_name(f".{cikti.stem}.{os.getpid()}.{uuid.uuid4().hex[:8]}.mp4")
+    _eski_gecicileri_sil()
 
     # Girdi FPS'i (çıktı videosu aynı hızda oynasın) ve toplam kare sayısı
     giris_fps, toplam = 30.0, 0
