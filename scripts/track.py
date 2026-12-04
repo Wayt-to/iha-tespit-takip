@@ -123,6 +123,33 @@ def _h264_donustur(yol: Path) -> bool:
     return False
 
 
+def _tracker_cfg(tracker: str, conf: float) -> tuple:
+    """Kullanıcı eşiğini tracker'ın 'yüksek güven' eşiğine taşır.
+
+    ByteTrack ikinci eşleştirmede track_low_thresh < skor < track_high_thresh aralığındaki
+    düşük güvenli kutuları kullanır. Dedektöre conf=0.25 verilirse bu aralık hep boş kalır.
+    Bu yüzden dedektöre düşük eşik (track_low_thresh) verilir; kullanıcının conf değeri
+    track_high_thresh ve new_track_thresh olur. (geçici_yaml_yolu, dedektör_conf) döner.
+    """
+    import tempfile
+
+    import yaml
+    from ultralytics.utils import ROOT as UL_ROOT
+
+    yol = Path(tracker)
+    if not yol.is_file():
+        yol = UL_ROOT / "cfg" / "trackers" / Path(tracker).name
+    cfg = yaml.safe_load(yol.read_text())
+    low = float(cfg.get("track_low_thresh", 0.1))
+    if conf <= low:  # eşik zaten çok düşük: varsayılan ayarlarla bırak
+        return str(yol), conf
+    cfg["track_high_thresh"] = float(conf)
+    cfg["new_track_thresh"] = max(float(conf), float(cfg.get("new_track_thresh", conf)))
+    gecici = Path(tempfile.gettempdir()) / f"k3_{yol.stem}_{conf:.2f}.yaml"
+    gecici.write_text(yaml.safe_dump(cfg))
+    return str(gecici), low
+
+
 def run_tracking(source, weights=DEFAULT_WEIGHTS, conf=0.25, tracker="bytetrack.yaml") -> Path:
     """Videoda takip yapar, çizimli çıktı videosunu kaydeder ve yolunu döner."""
     global _son_istatistik
@@ -151,10 +178,11 @@ def run_tracking(source, weights=DEFAULT_WEIGHTS, conf=0.25, tracker="bytetrack.
     izler = defaultdict(lambda: deque(maxlen=TRAIL_LEN))
     benzersiz = set()
     yazici, codec, kare = None, None, 0
+    tracker_yaml, det_conf = _tracker_cfg(tracker, conf)
     t0 = time.perf_counter()
     try:
-        for r in model.track(source_arg, stream=True, persist=True, tracker=tracker,
-                             conf=conf, device=device, verbose=False):
+        for r in model.track(source_arg, stream=True, persist=True, tracker=tracker_yaml,
+                             conf=det_conf, device=device, verbose=False):
             frame = r.orig_img.copy()
             if r.boxes is not None and r.boxes.id is not None:
                 benzersiz.update(r.boxes.id.cpu().numpy().astype(int).tolist())
