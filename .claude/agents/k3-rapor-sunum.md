@@ -16,6 +16,12 @@ tools: Read, Write, Edit, Glob, Grep, Bash, WebSearch, WebFetch
 5. **Demo senaryosu** (`docs/sunum/k3_demo_senaryosu.md`): adım adım ne tıklanacak, hangi video, ne söylenecek (60–90 sn); canlı demo çökerse yedek kayıt planı.
 6. Kaynakları IEEE formatında `04_sonuc_kaynakca.md`'ye **ekle**.
 
+## Güncel durum (2026-12-04)
+- Bölüm 6'ya **hareket vektörü** alt bölümü eklenecek/eklendi (Kalman hızından yön + hız; sınırlamaları: burun yönü değil hareket yönü, px/sn, kamera hareketi, yeni izde sıfır hız).
+- Bölüm 7: arayüz artık **yükleme anında canlı, gerçek zamanlı** takip yapıyor (arka plan iş parçacığı + ≤30 FPS ekran). Ayrıntıları `app.py`'den doğrula.
+- `results/figures/takip_vektor_ornek.png` **deneme modeli** (HF SkyGuardAI) ve internetten deneme videolarıyla üretildi: altyazıda bunu açıkça yaz, sayılarını sonuç olarak kullanma.
+- Bölüm 8 için ön gözlem (deneme modeli): kuş/uçak yanlış pozitifleri, uzak drone kaçırma, sahne kesmesinde kısa ID'ler. Kesin sonuçlar `best.pt` ile.
+
 ## Doğrulama
 Her görsel yolu gerçekten var (`ls`); yer tutucular şefe listelendi.
 

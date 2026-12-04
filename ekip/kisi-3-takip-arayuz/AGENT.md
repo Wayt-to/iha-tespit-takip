@@ -22,6 +22,11 @@
 7. `k3-rapor-sunum` → Bölüm 7–8 (gerçek görsellerle), slayt 8–11, demo senaryosu. **İNSAN:** 30–60 sn arayüz ekran kaydı (yedek demo).
 8. Commit + push + PR.
 
+## Durum Notları (2026-12-04)
+- Bitti: `track.py` (+ `takip_akisi` üreteci, conf→track_high_thresh düzeltmesi, hareket vektörü, atomik yazım), `app.py` (yükleme anında canlı/gerçek zamanlı takip, model seçici, vektör anahtarı), rapor Bölüm 6. PR #4 açık.
+- Deneme için `models/weights/hazir_drone_yolo11.pt` (HF topluluk modeli) ve `data/videos/` altında internetten videolar var — **Git'e girmez, rapora sonuç olarak girmez**.
+- Bekleyen: `best.pt` (Kişi 2), resmi videolar (Kişi 1), ByteTrack vs BoT-SORT karşılaştırması, Bölüm 7–8, slaytlar, demo kaydı. `requirements.txt`'e `lap` eklenmesi kullanıcı onayı bekliyor.
+
 ## Teslim Edeceklerin
 | Ne | Kime | Ne zaman |
 |---|---|---|
