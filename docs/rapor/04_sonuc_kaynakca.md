@@ -39,3 +39,4 @@
 - [K3-7] N. Wojke, A. Bewley, and D. Paulus, "Simple online and realtime tracking with a deep association metric," in *Proc. IEEE Int. Conf. Image Process. (ICIP)*, 2017, pp. 3645–3649, doi: 10.1109/ICIP.2017.8296962.
 - [K3-8] Ultralytics, "Multi-object tracking with Ultralytics YOLO," *Ultralytics Docs*. [Online]. Available: https://docs.ultralytics.com/modes/track/ (accessed Dec. 4, 2026).
 - [K3-9] Ultralytics, *ultralytics* (Python package), ver. 8.4.226. [Online]. Available: https://github.com/ultralytics/ultralytics
+- [K3-10] SkyGuardAI, "drone-detection-yolov11," Hugging Face model repository (Ultralytics YOLO11 fine-tune, MIT License). [Online]. Available: https://huggingface.co/SkyGuardAI/drone-detection-yolov11 (accessed Dec. 4, 2026). *(Yalnızca Şekil 6.2'deki yöntem gösteriminde kullanılmıştır; ekibin modeli değildir.)*
