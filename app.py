@@ -1,6 +1,6 @@
 """SAHİBİ: Kişi 3 (Takip & Arayüz)
 
-Streamlit demo arayüzü: video yükle (ya da data/videos/ içinden seç) → İHA tespit + takip
+Streamlit demo arayüzü: video yükle (ya da data/videos/ içinden seç, ya da webcam) → İHA tespit + takip
 → video yüklenir yüklenmez kendi hızında canlı takip → kayıtlı sonucu izle / indir. Takip mantığı scripts/track.py içindedir
 (takip_akisi üreteci; run_tracking de bunu kullanır); burada sadece
 import edilip çağrılır.
@@ -68,15 +68,205 @@ with st.sidebar:
         st.warning("Eğitilmiş model yok, yolo11n.pt kullanılıyor "
                    "(COCO ağırlıkları, drone sınıfı yok).")
 
+def _yon_adi(aci: float) -> str:
+    """0°=sağ, 90°=yukarı açısını 8 yönlü okunur isme çevirir (görüntü düzleminde)."""
+    adlar = ["sağa", "sağ-yukarı", "yukarı", "sol-yukarı", "sola", "sol-aşağı", "aşağı", "sağ-aşağı"]
+    return adlar[int(((aci + 22.5) % 360) // 45)]
+
+
+def _kuyruga_koy(kuyruk: queue.Queue, mesaj, dur: threading.Event, eskiyi_at: bool) -> None:
+    """Dosya modunda kuyruk boşalana kadar bekler (geri basınç). Canlı modda (webcam) en eski
+    kareyi atar: ekran hep en güncel kareyi göstersin, gecikme birikmesin."""
+    while not dur.is_set():
+        try:
+            kuyruk.put(mesaj, timeout=0.1)
+            return
+        except queue.Full:
+            if eskiyi_at:
+                try:
+                    kuyruk.get_nowait()
+                except queue.Empty:
+                    pass
+
+
+def _uretici(kuyruk: queue.Queue, dur: threading.Event, ayar: dict,
+             canli_kaynak: bool = False, kutu: dict | None = None):
+    """Arka plan iş parçacığı: kareleri işler, ekran için küçültüp JPEG'e çevirir, kuyruğa koyar.
+
+    Ekrana basma (Streamlit) ile model/takip ayrı iş parçacıklarında çalıştığı için yavaş bir
+    kare görüntüyü dondurmaz. Kuyruk doluysa bekler (geri basınç); `dur` gelince temiz kapanır.
+    Kuyruğa son olarak ("bitti", çıktı_yolu, istatistik, meşgul_süre) ya da ("hata", e) konur.
+    Sonuçlar track.py'nin modül düzeyi son_*() fonksiyonlarından değil, bu oturumun kendi son
+    karesinden alınır (iki sekme aynı anda işlerse birbirinin sonucunu almasın diye).
+    canli_kaynak=True (webcam): kuyrukta eski kare atılır; durdurulunca kayıt track.py'de
+    tamamlanır ve sonuç `kutu` sözlüğüne yazılır (ana iş parçacığı oradan okur).
+    """
+    mesgul = 0.0  # kuyrukta bekleme hariç işleme süresi
+    son = None
+    akis = takip_akisi(**ayar)
+    try:
+        t = time.perf_counter()
+        for d in akis:
+            kare = d["kare"]
+            if kare.shape[1] > EKRAN_GENISLIGI:  # tarayıcıya giden veriyi küçült
+                olcek = EKRAN_GENISLIGI / kare.shape[1]
+                kare = cv2.resize(kare, None, fx=olcek, fy=olcek, interpolation=cv2.INTER_AREA)
+            d["jpeg"] = cv2.imencode(".jpg", kare, [cv2.IMWRITE_JPEG_QUALITY, JPEG_KALITE])[1].tobytes()
+            d["kare"] = None  # büyük diziyi kuyrukta taşıma
+            son = d
+            mesgul += time.perf_counter() - t
+            _kuyruga_koy(kuyruk, ("kare", d), dur, eskiyi_at=canli_kaynak)
+            if dur.is_set():
+                return
+            t = time.perf_counter()
+        if son is None:
+            raise RuntimeError("Videodan hiç kare okunamadı.")
+        ist = {"benzersiz_id": son["benzersiz_id"], "kare": son["no"],
+               "fps": round(son["no"] / mesgul, 2) if mesgul > 0 else 0.0}
+        _kuyruga_koy(kuyruk, ("bitti", son["cikti"], ist, mesgul), dur, eskiyi_at=True)
+    except Exception as e:  # noqa: BLE001 — hatayı ana iş parçacığına ilet
+        _kuyruga_koy(kuyruk, ("hata", e), dur, eskiyi_at=True)
+        if kutu is not None:
+            kutu["hata"] = e
+    finally:
+        try:
+            akis.close()  # dosya: yarım kaydı siler; webcam: kaydı tamamlar + kamerayı bırakır
+        except Exception as e:  # noqa: BLE001
+            if kutu is not None:
+                kutu["hata"] = e
+        else:
+            if kutu is not None and son is not None:
+                kutu.update(cikti=son["cikti"], benzersiz_id=son["benzersiz_id"], kare=son["no"],
+                            fps=round(son["no"] / mesgul, 2) if mesgul > 0 else 0.0)
+
+
+
+def _webcam_durdur_bekle(saniye: float = 15.0):
+    """Önceki webcam işini durdurur ve kaydın tamamlanmasını bekler (kamera serbest kalsın)."""
+    is_ = st.session_state.get("wc_is")
+    if is_ is None:
+        return None
+    thread, dur, kutu = is_
+    dur.set()
+    thread.join(timeout=saniye)
+    st.session_state.wc_is = None
+    return kutu
+
+
+def _webcam_bolumu():
+    """Webcam'den canlı tespit + takip. Başlat → canlı görüntü; Durdur → kayıt + metrikler."""
+    st.session_state.setdefault("wc_aktif", False)
+    st.session_state.setdefault("wc_is", None)
+    kamera = st.number_input("Kamera numarası", min_value=0, max_value=9, value=0, step=1,
+                             help="Dahili kamera genelde 0; harici/telefon kamerası 1, 2 ...",
+                             disabled=st.session_state.wc_aktif)
+    st.caption("İlk açılışta macOS kamera izni isteyebilir (Terminal / Python için izin verin).")
+
+    def _baslat():
+        st.session_state.wc_aktif = True
+        st.session_state.wc_sonuc = None
+
+    def _durdur():
+        st.session_state.wc_aktif = False
+
+    if not st.session_state.wc_aktif:
+        st.button("▶ Webcam'i başlat", type="primary", on_click=_baslat)
+        kutu = _webcam_durdur_bekle()  # Durdur'a basıldıysa önceki işi kapat, sonucu al
+        if kutu is not None:
+            if "hata" in kutu:
+                st.error(f"Webcam hatası: {kutu['hata']}")
+            elif "cikti" in kutu and Path(kutu["cikti"]).exists():
+                st.session_state.wc_sonuc = dict(kutu, video=Path(kutu["cikti"]).read_bytes(),
+                                                 sure=st.session_state.get("wc_sure", 0.0))
+        sonuc = st.session_state.get("wc_sonuc")
+        if sonuc:
+            st.subheader("Webcam kaydı")
+            st.video(sonuc["video"], format="video/mp4")
+            st.download_button("Kaydı indir", data=sonuc["video"],
+                               file_name=Path(sonuc["cikti"]).name, mime="video/mp4")
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Benzersiz İHA (ID) sayısı", sonuc["benzersiz_id"])
+            c2.metric("Ortalama işleme FPS", f"{sonuc['fps']:.1f}")
+            c3.metric("Kare sayısı", sonuc["kare"])
+            st.caption(f"Kayıt: `{sonuc['cikti']}` · Takip: {tracker_adi} · Güven eşiği: {conf:.2f}")
+        return
+
+    st.button("⏹ Durdur", type="primary", on_click=_durdur)
+    _webcam_durdur_bekle()  # ayar değişip sayfa yenilendiyse eski işi kapat (kamera meşgul kalmasın)
+
+    canli_alan = st.empty()
+    durum_alan = st.empty()
+    w1, w2, w3 = st.columns(3)
+    k1, k2, k3 = w1.empty(), w2.empty(), w3.empty()
+    tablo = st.empty()
+
+    kuyruk = queue.Queue(maxsize=2)
+    dur = threading.Event()
+    kutu = {}
+    ayar = dict(source=str(int(kamera)), weights=weights, conf=conf, tracker=tracker, vektor=vektor)
+    thread = threading.Thread(target=_uretici, args=(kuyruk, dur, ayar),
+                              kwargs={"canli_kaynak": True, "kutu": kutu}, daemon=True)
+    st.session_state.wc_is = (thread, dur, kutu)
+    thread.start()
+
+    durum_alan.info("Kamera açılıyor ve model yükleniyor...")
+    t0 = time.perf_counter()
+    son_ekran = son_metrik = 0.0
+    try:
+        while True:
+            try:
+                mesaj = kuyruk.get(timeout=0.5)
+            except queue.Empty:
+                if not thread.is_alive():
+                    break
+                continue
+            if mesaj[0] == "hata":
+                st.error(f"Webcam hatası: {mesaj[1]}  (Kamera numarasını ve kamera iznini kontrol edin.)")
+                break
+            if mesaj[0] == "bitti":  # kamera akışı kendiliğinden bitti
+                break
+            d = mesaj[1]
+            simdi = time.perf_counter()
+            if simdi - son_ekran < 1.0 / EKRAN_FPS:
+                continue
+            son_ekran = simdi
+            canli_alan.image(d["jpeg"], width="stretch")
+            st.session_state.wc_sure = simdi - t0
+            if simdi - son_metrik > METRIK_ARALIGI:
+                son_metrik = simdi
+                durum_alan.caption(f"● CANLI · {simdi - t0:.0f} sn · kamera {int(kamera)} · "
+                                   f"{tracker_adi} · güven ≥ {conf:.2f}")
+                k1.metric("Benzersiz İHA (ID)", d["benzersiz_id"])
+                k2.metric("İşleme hızı (FPS)", f"{d['fps']:.1f}")
+                k3.metric("Kare", d["no"])
+                if vektor and d["hareket"]:
+                    tablo.dataframe(
+                        [{"ID": i, "Hız (px/sn)": round(h["hiz"]), "Yön (°)": round(h["aci"]),
+                          "Yön": _yon_adi(h["aci"]) if h["hiz"] >= MIN_HIZ else "duruyor"}
+                         for i, h in sorted(d["hareket"].items())],
+                        hide_index=True, width="stretch")
+                else:
+                    tablo.empty()
+    finally:
+        dur.set()  # Durdur / sayfa yenileme: arka plan işi kaydı tamamlayıp kamerayı bırakır
+    # Buraya ancak kamera kendiliğinden kapanınca/hata olunca gelinir
+    st.session_state.wc_aktif = False
+    st.rerun()
+
+
 # --- Video kaynağı -----------------------------------------------------------
 hazir = sorted(p for p in VIDEO_DIR.glob("*") if p.suffix.lower().lstrip(".") in VIDEO_TURLERI) \
     if VIDEO_DIR.is_dir() else []
 
-kaynak_tipi = st.radio("Video kaynağı", ["Hazır videolar (data/videos/)", "Dosya yükle"],
+kaynak_tipi = st.radio("Video kaynağı",
+                       ["Hazır videolar (data/videos/)", "Dosya yükle", "Webcam (canlı)"],
                        index=0 if hazir else 1, horizontal=True)
 
 video_yolu, video_ozeti = None, None
-if kaynak_tipi.startswith("Hazır"):
+if kaynak_tipi.startswith("Webcam"):
+    _webcam_bolumu()
+    st.stop()
+elif kaynak_tipi.startswith("Hazır"):
     if hazir:
         secim = st.selectbox("Video seç", hazir, format_func=lambda p: p.name)
         video_yolu = secim
@@ -118,55 +308,6 @@ if sonuc is not None:
     tekrar = st.button("Canlı olarak tekrar oynat",
                        help="Bu video + ayarlar zaten işlendi; kayıtlı sonuç aşağıda. "
                             "Canlı akışı yeniden görmek için bas.")
-
-
-def _yon_adi(aci: float) -> str:
-    """0°=sağ, 90°=yukarı açısını 8 yönlü okunur isme çevirir (görüntü düzleminde)."""
-    adlar = ["sağa", "sağ-yukarı", "yukarı", "sol-yukarı", "sola", "sol-aşağı", "aşağı", "sağ-aşağı"]
-    return adlar[int(((aci + 22.5) % 360) // 45)]
-
-
-def _uretici(kuyruk: queue.Queue, dur: threading.Event, ayar: dict):
-    """Arka plan iş parçacığı: kareleri işler, ekran için küçültüp JPEG'e çevirir, kuyruğa koyar.
-
-    Ekrana basma (Streamlit) ile model/takip ayrı iş parçacıklarında çalıştığı için yavaş bir
-    kare görüntüyü dondurmaz. Kuyruk doluysa bekler (geri basınç); `dur` gelince temiz kapanır.
-    Kuyruğa son olarak ("bitti", çıktı_yolu, istatistik, meşgul_süre) ya da ("hata", e) konur.
-    Sonuçlar track.py'nin modül düzeyi son_*() fonksiyonlarından değil, bu oturumun kendi son
-    karesinden alınır (iki sekme aynı anda işlerse birbirinin sonucunu almasın diye).
-    """
-    mesgul = 0.0  # kuyrukta bekleme hariç işleme süresi
-    son = None
-    akis = takip_akisi(**ayar)
-    try:
-        t = time.perf_counter()
-        for d in akis:
-            kare = d["kare"]
-            if kare.shape[1] > EKRAN_GENISLIGI:  # tarayıcıya giden veriyi küçült
-                olcek = EKRAN_GENISLIGI / kare.shape[1]
-                kare = cv2.resize(kare, None, fx=olcek, fy=olcek, interpolation=cv2.INTER_AREA)
-            d["jpeg"] = cv2.imencode(".jpg", kare, [cv2.IMWRITE_JPEG_QUALITY, JPEG_KALITE])[1].tobytes()
-            d["kare"] = None  # büyük diziyi kuyrukta taşıma
-            son = d
-            mesgul += time.perf_counter() - t
-            while not dur.is_set():
-                try:
-                    kuyruk.put(("kare", d), timeout=0.1)
-                    break
-                except queue.Full:
-                    continue
-            if dur.is_set():
-                return
-            t = time.perf_counter()
-        if son is None:
-            raise RuntimeError("Videodan hiç kare okunamadı.")
-        ist = {"benzersiz_id": son["benzersiz_id"], "kare": son["no"],
-               "fps": round(son["no"] / mesgul, 2) if mesgul > 0 else 0.0}
-        kuyruk.put(("bitti", son["cikti"], ist, mesgul))
-    except Exception as e:  # noqa: BLE001 — hatayı ana iş parçacığına ilet
-        kuyruk.put(("hata", e))
-    finally:
-        akis.close()  # yarıda kalırsa track.py geçici dosyayı temizler
 
 
 def _canli_oynat():

@@ -266,15 +266,27 @@ def takip_akisi(source, weights=DEFAULT_WEIGHTS, conf=0.25, tracker="bytetrack.y
         if f and f > 0:
             giris_fps = f
 
+    # Canlı kaynak (webcam / akış): sonu yok; durdurulunca (Ctrl+C ya da üreteç kapatılınca)
+    # o ana kadarki kayıt silinmez, normal biter gibi kaydedilir.
+    canli = isinstance(source_arg, int) or src.startswith(("rtsp://", "rtmp://"))
+    durduruldu = False
+
     izler = defaultdict(lambda: deque(maxlen=TRAIL_LEN))
     hareket = {}
     benzersiz = set()
     yazici, codec, kare = None, None, 0
     tracker_yaml, det_conf = _tracker_cfg(tracker, conf)
+    akis = model.track(source_arg, stream=True, persist=True, tracker=tracker_yaml,
+                       conf=det_conf, device=device, verbose=False)
     t0 = time.perf_counter()
     try:
-        for r in model.track(source_arg, stream=True, persist=True, tracker=tracker_yaml,
-                             conf=det_conf, device=device, verbose=False):
+        for r in akis:
+            if kare == 0 and canli:  # kameranın gerçek FPS'i (Ultralytics akış yükleyicisinden)
+                f = getattr(getattr(model.predictor, "dataset", None), "fps", None)
+                if isinstance(f, (list, tuple)):  # LoadStreams: kaynak başına liste
+                    f = f[0] if f else None
+                if isinstance(f, (int, float)) and 0 < f <= 120:
+                    giris_fps = float(f)
             frame = r.orig_img.copy()
             if r.boxes is not None and r.boxes.id is not None:
                 benzersiz.update(r.boxes.id.cpu().numpy().astype(int).tolist())
@@ -289,10 +301,15 @@ def takip_akisi(source, weights=DEFAULT_WEIGHTS, conf=0.25, tracker="bytetrack.y
             yield {"kare": frame, "no": kare, "toplam": toplam, "giris_fps": giris_fps,
                    "benzersiz_id": len(benzersiz), "fps": kare / gecen if gecen > 0 else 0.0,
                    "hareket": hareket, "cikti": cikti}
+    except (GeneratorExit, KeyboardInterrupt):
+        if not canli:
+            raise  # dosya kaynağı yarıda kesildi: yarım kaydı sil (finally)
+        durduruldu = True  # canlı kaynak durduruldu: buraya kadarki kaydı tamamla
     finally:
+        akis.close()  # kamerayı / dosyayı bırak
         if yazici is not None:
             yazici.release()
-        if sys.exc_info()[0] is not None or kare == 0:
+        if (sys.exc_info()[0] is not None and not durduruldu) or kare == 0:
             gecici.unlink(missing_ok=True)  # yarım kalan dosyayı bırakma
     sure = time.perf_counter() - t0
 
@@ -327,7 +344,8 @@ def son_istatistik() -> dict:
 
 def main():
     ap = argparse.ArgumentParser(description="YOLO11 + ByteTrack/BoT-SORT ile İHA takibi")
-    ap.add_argument("--source", required=True, help="Video yolu ya da webcam için 0")
+    ap.add_argument("--source", required=True,
+                    help="Video yolu ya da webcam için 0 (webcam'de Ctrl+C ile durdur; kayıt korunur)")
     ap.add_argument("--weights", default=DEFAULT_WEIGHTS)
     ap.add_argument("--conf", type=float, default=0.25)
     ap.add_argument("--tracker", default="bytetrack.yaml", choices=TRACKERS)
