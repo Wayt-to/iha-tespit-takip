@@ -1,0 +1,24 @@
+venv/
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.DS_Store
+.claude/settings.local.json
+.env
+
+# Büyük dosyalar Git'e girmez (Google Drive'da paylaşılır)
+*.pt
+*.onnx
+*.mp4
+*.avi
+*.mov
+datasets/
+runs/
+data/*
+!data/data.yaml
+!data/videos/
+data/videos/*
+!data/videos/.gitkeep
+results/videos/*
+!results/videos/.gitkeep
