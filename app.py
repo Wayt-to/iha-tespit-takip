@@ -18,7 +18,7 @@ from pathlib import Path
 import cv2
 import streamlit as st
 
-from scripts.track import MIN_HIZ, son_cikti, son_istatistik, takip_akisi
+from scripts.track import MIN_HIZ, takip_akisi
 
 ROOT = Path(__file__).resolve().parent
 WEIGHTS = ROOT / "models" / "weights" / "best.pt"
@@ -132,8 +132,11 @@ def _uretici(kuyruk: queue.Queue, dur: threading.Event, ayar: dict):
     Ekrana basma (Streamlit) ile model/takip ayrı iş parçacıklarında çalıştığı için yavaş bir
     kare görüntüyü dondurmaz. Kuyruk doluysa bekler (geri basınç); `dur` gelince temiz kapanır.
     Kuyruğa son olarak ("bitti", çıktı_yolu, istatistik, meşgul_süre) ya da ("hata", e) konur.
+    Sonuçlar track.py'nin modül düzeyi son_*() fonksiyonlarından değil, bu oturumun kendi son
+    karesinden alınır (iki sekme aynı anda işlerse birbirinin sonucunu almasın diye).
     """
     mesgul = 0.0  # kuyrukta bekleme hariç işleme süresi
+    son = None
     akis = takip_akisi(**ayar)
     try:
         t = time.perf_counter()
@@ -144,6 +147,7 @@ def _uretici(kuyruk: queue.Queue, dur: threading.Event, ayar: dict):
                 kare = cv2.resize(kare, None, fx=olcek, fy=olcek, interpolation=cv2.INTER_AREA)
             d["jpeg"] = cv2.imencode(".jpg", kare, [cv2.IMWRITE_JPEG_QUALITY, JPEG_KALITE])[1].tobytes()
             d["kare"] = None  # büyük diziyi kuyrukta taşıma
+            son = d
             mesgul += time.perf_counter() - t
             while not dur.is_set():
                 try:
@@ -154,7 +158,11 @@ def _uretici(kuyruk: queue.Queue, dur: threading.Event, ayar: dict):
             if dur.is_set():
                 return
             t = time.perf_counter()
-        kuyruk.put(("bitti", son_cikti(), son_istatistik(), mesgul))
+        if son is None:
+            raise RuntimeError("Videodan hiç kare okunamadı.")
+        ist = {"benzersiz_id": son["benzersiz_id"], "kare": son["no"],
+               "fps": round(son["no"] / mesgul, 2) if mesgul > 0 else 0.0}
+        kuyruk.put(("bitti", son["cikti"], ist, mesgul))
     except Exception as e:  # noqa: BLE001 — hatayı ana iş parçacığına ilet
         kuyruk.put(("hata", e))
     finally:
@@ -224,9 +232,7 @@ def _canli_oynat():
 
 if sonuc is None or tekrar:
     try:
-        cikti, ist, mesgul, sure, gosterilen = _canli_oynat()
-        if mesgul > 0:  # bekleme hariç saf işleme hızı (model + takip + çizim + JPEG)
-            ist["fps"] = round(ist["kare"] / mesgul, 2)
+        cikti, ist, mesgul, sure, gosterilen = _canli_oynat()  # ist["fps"]: bekleme hariç
     except Exception as e:  # noqa: BLE001 — arayüzde hatayı göster, çökme
         st.error(f"İşleme sırasında hata: {e}")
         st.stop()

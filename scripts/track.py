@@ -232,8 +232,11 @@ def takip_akisi(source, weights=DEFAULT_WEIGHTS, conf=0.25, tracker="bytetrack.y
     Her karede {"kare": çizimli BGR kare, "no": i, "toplam": N (bilinmiyorsa 0),
     "giris_fps": kaynak videonun FPS'i, "benzersiz_id": n, "fps": anlık ortalama,
     "hareket": {id: {"vx","vy","hiz" (px/sn), "aci" (0°=sağ, 90°=yukarı)}}}.
-    vektor=True ise her İHA'ya Kalman hızından hesaplanan hareket oku çizilir. döner. Bitince çıktı videosunu kapatır,
-    H.264'e çevirir ve son_istatistik()/son_cikti() değerlerini günceller.
+    "cikti": çıktı videosunun yolu (dosya ancak üreteç bitince hazırdır)}.
+    vektor=True ise her İHA'ya Kalman hızından hesaplanan hareket oku çizilir. Bitince çıktı
+    videosunu kapatır, H.264'e çevirir ve son_istatistik()/son_cikti() değerlerini günceller.
+    Eşzamanlı kullanımda (ör. Streamlit'te birden çok oturum) modül düzeyindeki son_*()
+    yerine son karenin "cikti"/"benzersiz_id"/"no" alanlarını kullanın.
     """
     global _son_istatistik, _son_cikti
     src = str(source)
@@ -285,7 +288,7 @@ def takip_akisi(source, weights=DEFAULT_WEIGHTS, conf=0.25, tracker="bytetrack.y
             gecen = time.perf_counter() - t0
             yield {"kare": frame, "no": kare, "toplam": toplam, "giris_fps": giris_fps,
                    "benzersiz_id": len(benzersiz), "fps": kare / gecen if gecen > 0 else 0.0,
-                   "hareket": hareket}
+                   "hareket": hareket, "cikti": cikti}
     finally:
         if yazici is not None:
             yazici.release()
