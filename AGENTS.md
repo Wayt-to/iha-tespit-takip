@@ -24,7 +24,7 @@ Video ─► YOLO11n (veri setimizle fine-tune) ─► ByteTrack (Ultralytics i�
 | **Kişi 1** | Veri | `veri` | `scripts/prepare_data.py`, `data/data.yaml`, `notebooks/01_veri_analizi.ipynb`, `docs/rapor/01_giris_veri.md` |
 | **Kişi 2** | Model | `model` | `notebooks/02_egitim_colab.ipynb`, `scripts/evaluate.py`, `results/metrics/*`, `results/figures/*`, `docs/rapor/02_yontem_deneyler.md` |
 | **Kişi 3** | Takip & Arayüz | `takip-arayuz` | `scripts/track.py`, `app.py`, `results/videos/*`, `docs/rapor/03_sonuclar.md`, `docs/sunum/*` |
-| Ortak | — | — | `README.md`, `AGENTS.md`, `requirements.txt`, `.gitignore` → **değiştirmeden önce kullanıcına sor**, değişikliği PR açıklamasında belirt |
+| Ortak | — | — | `docs/rapor/00_ozet.md`, `docs/rapor/04_sonuc_kaynakca.md` (herkes kendi kaynaklarını ekler), `docs/BOLUM_PAYLASIMI.md`, `README.md`, `AGENTS.md`, `requirements.txt`, `.gitignore` → **değiştirmeden önce kullanıcına sor**, değişikliği PR açıklamasında belirt |
 
 Başka kişinin dosyasında bir sorun görürsen **düzeltme**, bunun yerine o dosyanın sahibine GitHub Issue aç (`gh issue create`).
 
@@ -55,6 +55,15 @@ Bu yollar ve imzalar **sabittir**; değiştirmek gerekirse önce Issue açılır
 - Yerel: `python -m venv venv && source venv/bin/activate` (Windows: `venv\Scripts\activate`)
 - Colab: `!pip install ultralytics` + Google Drive mount.
 - Komutlar repo kökünden çalıştırılır.
+- **Cihaz seçimi:** çıkarım kodunda cihazı otomatik seç: `cuda` varsa o, yoksa Apple Silicon'da `mps`, yoksa `cpu` (`torch.backends.mps.is_available()`). Mac'te `mps` CPU'ya göre çok daha hızlıdır.
+
+## 5.1 Videolar
+
+- Videolar **eğitimde kullanılmaz**; sadece test/demo içindir (eğitim Roboflow görüntüleriyle yapılır).
+- Kişi 1, 10–30 sn, ≤720p, 2–3 video bulur (kolay: tek drone açık gökyüzü / zor: küçük-uzak veya çoklu drone), Drive'daki `videolar/` klasörüne koyar.
+- Herkes bunları yerelde `data/videos/` içine koyar (Git'e girmez).
+- `scripts/track.py --source <video|0>`: `0` = webcam. Çıktılar `results/videos/` altına, tarayıcıda oynatılabilir `.mp4` (H.264) olarak.
+- Rapor/sunum için çıktı videolarından ekran görüntüsü + 30–60 sn arayüz ekran kaydı (canlı demo yedeği) alınır.
 
 ## 6. Kod Stili
 
