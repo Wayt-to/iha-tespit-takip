@@ -1,7 +1,7 @@
 """SAHİBİ: Kişi 3 (Takip & Arayüz)
 
 Streamlit demo arayüzü: video yükle (ya da data/videos/ içinden seç) → İHA tespit + takip
-→ kareler işlenirken canlı izle → sonucu izle / indir. Takip mantığı scripts/track.py içindedir
+→ video yüklenir yüklenmez kendi hızında canlı takip → kayıtlı sonucu izle / indir. Takip mantığı scripts/track.py içindedir
 (takip_akisi üreteci; run_tracking de bunu kullanır); burada sadece
 import edilip çağrılır.
 
@@ -13,6 +13,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import cv2
 import streamlit as st
 
 from scripts.track import son_cikti, son_istatistik, takip_akisi
@@ -23,6 +24,7 @@ FALLBACK_WEIGHTS = "yolo11n.pt"
 VIDEO_DIR = ROOT / "data" / "videos"
 UPLOAD_DIR = Path(tempfile.gettempdir()) / "iha_takip_yuklenen"
 VIDEO_TURLERI = ["mp4", "avi", "mov"]
+EKRAN_GENISLIGI = 960  # canlı görüntü için en fazla piksel genişliği
 TRACKERLAR = {"ByteTrack": "bytetrack.yaml", "BoT-SORT": "botsort.yaml"}
 
 st.set_page_config(page_title="İHA Tespit ve Takip", layout="wide")
@@ -91,63 +93,83 @@ if video_yolu is None:
 anahtar = (video_ozeti, round(conf, 2), tracker, weights)
 sonuc = st.session_state.sonuclar.get(anahtar)
 
-sol, sag = st.columns(2)
-with sol:
-    st.subheader("Orijinal video")
+with st.expander("Orijinal video"):
     st.video(str(video_yolu))
 
-c1, c2 = st.columns([1, 3])
-otomatik = c1.toggle("Otomatik başlat", value=True,
-                     help="Video seçilir/yüklenir yüklenmez işleme başlar ve kareler canlı gösterilir.")
-isle = c2.button("İşle", type="primary", disabled=sonuc is not None,
-                 help="Bu video + ayarlar zaten işlendiyse sonuç önbellekten gösterilir.")
+st.subheader("Canlı takip")
+canli = st.empty()
+durum = st.empty()
+m1, m2, m3 = st.columns(3)
+k_id, k_fps, k_kare = m1.empty(), m2.empty(), m3.empty()
 
-with sag:
-    st.subheader("Takip sonucu")
-    canli = st.empty()
+tekrar = False
+if sonuc is not None:
+    tekrar = st.button("Canlı olarak tekrar oynat",
+                       help="Bu video + ayarlar zaten işlendi; kayıtlı sonuç aşağıda. "
+                            "Canlı akışı yeniden görmek için bas.")
 
-if sonuc is None and (isle or otomatik):
-    ilerleme = st.progress(0.0, text="Başlıyor...")
-    m1, m2, m3 = st.columns(3)
-    k_id, k_fps, k_kare = m1.empty(), m2.empty(), m3.empty()
-    son_gosterim = 0.0
-    try:
-        t0 = time.perf_counter()
-        for d in takip_akisi(video_yolu, weights=weights, conf=conf, tracker=tracker):
-            simdi = time.perf_counter()
-            # Tarayıcıyı boğmamak için ekranı en fazla ~20 kez/sn güncelle
-            if simdi - son_gosterim < 0.05 and d["no"] != d["toplam"]:
-                continue
-            son_gosterim = simdi
-            canli.image(d["kare"], channels="BGR", width="stretch")
-            oran = min(d["no"] / d["toplam"], 1.0) if d["toplam"] else 0.0
-            ilerleme.progress(oran, text=f"Kare {d['no']}/{d['toplam'] or '?'}")
+
+def _canli_oynat():
+    """Video yüklenir yüklenmez kareleri işleyip videonun kendi hızında gösterir.
+
+    İşleme videodan hızlıysa kareler arasında beklenir (gerçek zamanlı oynatma);
+    yavaşsa gecikmeyi kapatmak için bazı kareler ekranda atlanır (kayda hepsi yazılır).
+    """
+    t0 = time.perf_counter()
+    son_metrik, uyku = 0.0, 0.0  # uyku: gerçek zamanlı oynatma için beklenen toplam süre
+    for d in takip_akisi(video_yolu, weights=weights, conf=conf, tracker=tracker):
+        hedef = t0 + (d["no"] - 1) / d["giris_fps"]  # bu karenin ekranda görünmesi gereken an
+        simdi = time.perf_counter()
+        son_kare = d["toplam"] and d["no"] >= d["toplam"]
+        if simdi < hedef:
+            time.sleep(hedef - simdi)
+            uyku += hedef - simdi
+        elif simdi - hedef > 1.0 / d["giris_fps"] and not son_kare:
+            continue  # gerideyiz: bu kareyi ekranda atla
+        kare = d["kare"]
+        if kare.shape[1] > EKRAN_GENISLIGI:  # tarayıcıya giden veriyi küçült
+            olcek = EKRAN_GENISLIGI / kare.shape[1]
+            kare = cv2.resize(kare, None, fx=olcek, fy=olcek, interpolation=cv2.INTER_AREA)
+        canli.image(kare, channels="BGR", output_format="JPEG", width="stretch")
+        if time.perf_counter() - son_metrik > 0.25 or son_kare:
+            son_metrik = time.perf_counter()
+            sn, top = d["no"] / d["giris_fps"], (d["toplam"] or 0) / d["giris_fps"]
+            durum.caption(f"▶ {sn:.1f} / {top:.1f} sn · {tracker_adi} · güven ≥ {conf:.2f}")
             k_id.metric("Benzersiz İHA (ID)", d["benzersiz_id"])
-            k_fps.metric("Anlık ort. FPS", f"{d['fps']:.1f}")
-            k_kare.metric("İşlenen kare", d["no"])
-        sure = time.perf_counter() - t0
+            isleme = time.perf_counter() - t0 - uyku
+            k_fps.metric("İşleme hızı (FPS)", f"{d['no'] / isleme:.1f}" if isleme > 0 else "-",
+                         help="Bekleme hariç: model + takip + çizim hızı.")
+            k_kare.metric("Kare", f"{d['no']}/{d['toplam'] or '?'}")
+    return time.perf_counter() - t0, uyku
+
+
+if sonuc is None or tekrar:
+    try:
+        sure, uyku = _canli_oynat()
         cikti = son_cikti()
+        ist = son_istatistik()
+        if sure - uyku > 0:  # track.py'nin FPS'i beklemeyi de içerir; bekleme hariç hesapla
+            ist["fps"] = round(ist["kare"] / (sure - uyku), 2)
     except Exception as e:  # noqa: BLE001 — arayüzde hatayı göster, çökme
         st.error(f"İşleme sırasında hata: {e}")
         st.stop()
     # Aynı video+tracker aynı dosyaya yazılır; farklı conf'lar birbirini ezmesin diye bellekte tut
     sonuc = {"video": Path(cikti).read_bytes(), "ad": Path(cikti).name,
-             "yol": str(cikti), "sure": sure, **son_istatistik()}
+             "yol": str(cikti), "sure": sure, **ist}
     st.session_state.sonuclar[anahtar] = sonuc
-    ilerleme.empty()
+    durum.success("Video bitti. Kayıtlı sonuç aşağıda.")
     k_id.empty(); k_fps.empty(); k_kare.empty()
 
-if sonuc is None:
-    canli.info("Sonucu görmek için **İşle** butonuna basın.")
-else:
-    with canli.container():
-        st.video(sonuc["video"], format="video/mp4")
-        st.download_button("Sonuç videosunu indir", data=sonuc["video"],
-                           file_name=sonuc["ad"], mime="video/mp4")
-    st.subheader("Metrikler")
-    m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Benzersiz İHA (ID) sayısı", sonuc["benzersiz_id"])
-    m2.metric("Ortalama FPS", f"{sonuc['fps']:.1f}")
-    m3.metric("İşlem süresi", f"{sonuc['sure']:.1f} sn")
-    m4.metric("Kare sayısı", sonuc["kare"])
-    st.caption(f"Çıktı dosyası: `{sonuc['yol']}` · Takip: {tracker_adi} · Güven eşiği: {conf:.2f}")
+st.subheader("Kayıtlı sonuç")
+st.video(sonuc["video"], format="video/mp4")
+st.download_button("Sonuç videosunu indir", data=sonuc["video"],
+                   file_name=sonuc["ad"], mime="video/mp4")
+st.subheader("Metrikler")
+m1, m2, m3, m4 = st.columns(4)
+m1.metric("Benzersiz İHA (ID) sayısı", sonuc["benzersiz_id"])
+m2.metric("Ortalama işleme FPS", f"{sonuc['fps']:.1f}",
+          help="Bekleme hariç: model + takip + çizim + ekrana gönderme hızı.")
+m3.metric("Toplam süre", f"{sonuc['sure']:.1f} sn",
+          help="Canlı oynatmada video kendi hızında gösterildiği için ≈ video süresi.")
+m4.metric("Kare sayısı", sonuc["kare"])
+st.caption(f"Çıktı dosyası: `{sonuc['yol']}` · Takip: {tracker_adi} · Güven eşiği: {conf:.2f}")

@@ -155,7 +155,7 @@ def takip_akisi(source, weights=DEFAULT_WEIGHTS, conf=0.25, tracker="bytetrack.y
     """Kare kare takip yapan üreteç (app.py'de canlı gösterim için).
 
     Her karede {"kare": çizimli BGR kare, "no": i, "toplam": N (bilinmiyorsa 0),
-    "benzersiz_id": n, "fps": anlık ortalama} döner. Bitince çıktı videosunu kapatır,
+    "giris_fps": kaynak videonun FPS'i, "benzersiz_id": n, "fps": anlık ortalama} döner. Bitince çıktı videosunu kapatır,
     H.264'e çevirir ve son_istatistik()/son_cikti() değerlerini günceller.
     """
     global _son_istatistik, _son_cikti
@@ -200,7 +200,7 @@ def takip_akisi(source, weights=DEFAULT_WEIGHTS, conf=0.25, tracker="bytetrack.y
             yazici.write(frame)
             kare += 1
             gecen = time.perf_counter() - t0
-            yield {"kare": frame, "no": kare, "toplam": toplam,
+            yield {"kare": frame, "no": kare, "toplam": toplam, "giris_fps": giris_fps,
                    "benzersiz_id": len(benzersiz), "fps": kare / gecen if gecen > 0 else 0.0}
     finally:
         if yazici is not None:
