@@ -41,6 +41,7 @@ TRAIL_LEN = 30  # iz çizgisi için tutulan kare sayısı
 TRACKERS = ("bytetrack.yaml", "botsort.yaml")
 
 _son_istatistik = {"benzersiz_id": 0, "fps": 0.0, "kare": 0}
+_son_cikti = None
 
 
 def _cihaz_sec() -> str:
@@ -150,9 +151,14 @@ def _tracker_cfg(tracker: str, conf: float) -> tuple:
     return str(gecici), low
 
 
-def run_tracking(source, weights=DEFAULT_WEIGHTS, conf=0.25, tracker="bytetrack.yaml") -> Path:
-    """Videoda takip yapar, çizimli çıktı videosunu kaydeder ve yolunu döner."""
-    global _son_istatistik
+def takip_akisi(source, weights=DEFAULT_WEIGHTS, conf=0.25, tracker="bytetrack.yaml"):
+    """Kare kare takip yapan üreteç (app.py'de canlı gösterim için).
+
+    Her karede {"kare": çizimli BGR kare, "no": i, "toplam": N (bilinmiyorsa 0),
+    "benzersiz_id": n, "fps": anlık ortalama} döner. Bitince çıktı videosunu kapatır,
+    H.264'e çevirir ve son_istatistik()/son_cikti() değerlerini günceller.
+    """
+    global _son_istatistik, _son_cikti
     src = str(source)
     if src.isdigit():  # "0" -> webcam
         source_arg, ad = int(src), f"webcam{src}"
@@ -166,11 +172,12 @@ def run_tracking(source, weights=DEFAULT_WEIGHTS, conf=0.25, tracker="bytetrack.
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     cikti = OUTPUT_DIR / f"{ad}_{Path(tracker).stem}.mp4"
 
-    # Girdi FPS'i (çıktı videosu aynı hızda oynasın)
-    giris_fps = 30.0
+    # Girdi FPS'i (çıktı videosu aynı hızda oynasın) ve toplam kare sayısı
+    giris_fps, toplam = 30.0, 0
     if isinstance(source_arg, str):
         cap = cv2.VideoCapture(source_arg)
         f = cap.get(cv2.CAP_PROP_FPS)
+        toplam = max(0, int(cap.get(cv2.CAP_PROP_FRAME_COUNT)))
         cap.release()
         if f and f > 0:
             giris_fps = f
@@ -192,6 +199,9 @@ def run_tracking(source, weights=DEFAULT_WEIGHTS, conf=0.25, tracker="bytetrack.
                 yazici, codec = _yazici_ac(cikti, giris_fps, (w, h))
             yazici.write(frame)
             kare += 1
+            gecen = time.perf_counter() - t0
+            yield {"kare": frame, "no": kare, "toplam": toplam,
+                   "benzersiz_id": len(benzersiz), "fps": kare / gecen if gecen > 0 else 0.0}
     finally:
         if yazici is not None:
             yazici.release()
@@ -205,7 +215,19 @@ def run_tracking(source, weights=DEFAULT_WEIGHTS, conf=0.25, tracker="bytetrack.
     _son_istatistik = {"benzersiz_id": len(benzersiz),
                        "fps": round(kare / sure, 2) if sure > 0 else 0.0,
                        "kare": kare}
-    return cikti
+    _son_cikti = cikti
+
+
+def run_tracking(source, weights=DEFAULT_WEIGHTS, conf=0.25, tracker="bytetrack.yaml") -> Path:
+    """Videoda takip yapar, çizimli çıktı videosunu kaydeder ve yolunu döner."""
+    for _ in takip_akisi(source, weights=weights, conf=conf, tracker=tracker):
+        pass
+    return _son_cikti
+
+
+def son_cikti() -> Path:
+    """Son tamamlanan takibin çıktı videosu yolu (takip_akisi ile kullanım için)."""
+    return _son_cikti
 
 
 def son_istatistik() -> dict:

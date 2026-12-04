@@ -1,7 +1,8 @@
 """SAHİBİ: Kişi 3 (Takip & Arayüz)
 
 Streamlit demo arayüzü: video yükle (ya da data/videos/ içinden seç) → İHA tespit + takip
-→ sonucu izle / indir. Takip mantığı scripts/track.py::run_tracking içindedir; burada sadece
+→ kareler işlenirken canlı izle → sonucu izle / indir. Takip mantığı scripts/track.py içindedir
+(takip_akisi üreteci; run_tracking de bunu kullanır); burada sadece
 import edilip çağrılır.
 
 Çalıştırma (repo kökünden, venv aktifken):
@@ -14,7 +15,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from scripts.track import run_tracking, son_istatistik
+from scripts.track import son_cikti, son_istatistik, takip_akisi
 
 ROOT = Path(__file__).resolve().parent
 WEIGHTS = ROOT / "models" / "weights" / "best.pt"
@@ -95,35 +96,54 @@ with sol:
     st.subheader("Orijinal video")
     st.video(str(video_yolu))
 
-isle = st.button("İşle", type="primary", disabled=sonuc is not None,
+c1, c2 = st.columns([1, 3])
+otomatik = c1.toggle("Otomatik başlat", value=True,
+                     help="Video seçilir/yüklenir yüklenmez işleme başlar ve kareler canlı gösterilir.")
+isle = c2.button("İşle", type="primary", disabled=sonuc is not None,
                  help="Bu video + ayarlar zaten işlendiyse sonuç önbellekten gösterilir.")
-
-if isle and sonuc is None:
-    with st.spinner(f"İşleniyor ({tracker_adi}, güven ≥ {conf:.2f})... "
-                    "Video uzunluğuna göre biraz sürebilir."):
-        try:
-            t0 = time.perf_counter()
-            cikti = run_tracking(video_yolu, weights=weights, conf=conf, tracker=tracker)
-            sure = time.perf_counter() - t0
-        except Exception as e:  # noqa: BLE001 — arayüzde hatayı göster, çökme
-            st.error(f"İşleme sırasında hata: {e}")
-            st.stop()
-    # run_tracking aynı video+tracker için aynı dosyaya yazar; farklı conf'lar
-    # birbirini ezmesin diye çıktıyı bellekte tutuyoruz.
-    sonuc = {"video": Path(cikti).read_bytes(), "ad": Path(cikti).name,
-             "yol": str(cikti), "sure": sure, **son_istatistik()}
-    st.session_state.sonuclar[anahtar] = sonuc
 
 with sag:
     st.subheader("Takip sonucu")
-    if sonuc is None:
-        st.info("Sonucu görmek için **İşle** butonuna basın.")
-    else:
+    canli = st.empty()
+
+if sonuc is None and (isle or otomatik):
+    ilerleme = st.progress(0.0, text="Başlıyor...")
+    m1, m2, m3 = st.columns(3)
+    k_id, k_fps, k_kare = m1.empty(), m2.empty(), m3.empty()
+    son_gosterim = 0.0
+    try:
+        t0 = time.perf_counter()
+        for d in takip_akisi(video_yolu, weights=weights, conf=conf, tracker=tracker):
+            simdi = time.perf_counter()
+            # Tarayıcıyı boğmamak için ekranı en fazla ~20 kez/sn güncelle
+            if simdi - son_gosterim < 0.05 and d["no"] != d["toplam"]:
+                continue
+            son_gosterim = simdi
+            canli.image(d["kare"], channels="BGR", width="stretch")
+            oran = min(d["no"] / d["toplam"], 1.0) if d["toplam"] else 0.0
+            ilerleme.progress(oran, text=f"Kare {d['no']}/{d['toplam'] or '?'}")
+            k_id.metric("Benzersiz İHA (ID)", d["benzersiz_id"])
+            k_fps.metric("Anlık ort. FPS", f"{d['fps']:.1f}")
+            k_kare.metric("İşlenen kare", d["no"])
+        sure = time.perf_counter() - t0
+        cikti = son_cikti()
+    except Exception as e:  # noqa: BLE001 — arayüzde hatayı göster, çökme
+        st.error(f"İşleme sırasında hata: {e}")
+        st.stop()
+    # Aynı video+tracker aynı dosyaya yazılır; farklı conf'lar birbirini ezmesin diye bellekte tut
+    sonuc = {"video": Path(cikti).read_bytes(), "ad": Path(cikti).name,
+             "yol": str(cikti), "sure": sure, **son_istatistik()}
+    st.session_state.sonuclar[anahtar] = sonuc
+    ilerleme.empty()
+    k_id.empty(); k_fps.empty(); k_kare.empty()
+
+if sonuc is None:
+    canli.info("Sonucu görmek için **İşle** butonuna basın.")
+else:
+    with canli.container():
         st.video(sonuc["video"], format="video/mp4")
         st.download_button("Sonuç videosunu indir", data=sonuc["video"],
                            file_name=sonuc["ad"], mime="video/mp4")
-
-if sonuc is not None:
     st.subheader("Metrikler")
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Benzersiz İHA (ID) sayısı", sonuc["benzersiz_id"])
