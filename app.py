@@ -16,7 +16,7 @@ from pathlib import Path
 import cv2
 import streamlit as st
 
-from scripts.track import son_cikti, son_istatistik, takip_akisi
+from scripts.track import MIN_HIZ, son_cikti, son_istatistik, takip_akisi
 
 ROOT = Path(__file__).resolve().parent
 WEIGHTS = ROOT / "models" / "weights" / "best.pt"
@@ -41,6 +41,9 @@ with st.sidebar:
     conf = st.slider("Güven eşiği", min_value=0.1, max_value=0.9, value=0.25, step=0.05)
     tracker_adi = st.radio("Takip algoritması", list(TRACKERLAR.keys()))
     tracker = TRACKERLAR[tracker_adi]
+    vektor = st.toggle("Hareket vektörü", value=True,
+                       help="Her İHA'ya Kalman filtresinin hız tahmininden yön + hız oku çizer "
+                            "(ok ucu ≈ 0.5 sn sonraki tahmini konum).")
 
     st.subheader("Model")
     # models/weights/ içindeki tüm .pt dosyaları seçilebilir; best.pt varsa varsayılan odur
@@ -90,7 +93,7 @@ else:
 if video_yolu is None:
     st.stop()
 
-anahtar = (video_ozeti, round(conf, 2), tracker, weights)
+anahtar = (video_ozeti, round(conf, 2), tracker, weights, vektor)
 sonuc = st.session_state.sonuclar.get(anahtar)
 
 with st.expander("Orijinal video"):
@@ -101,12 +104,19 @@ canli = st.empty()
 durum = st.empty()
 m1, m2, m3 = st.columns(3)
 k_id, k_fps, k_kare = m1.empty(), m2.empty(), m3.empty()
+k_tablo = st.empty()  # canlı hareket tablosu (ID, hız, yön)
 
 tekrar = False
 if sonuc is not None:
     tekrar = st.button("Canlı olarak tekrar oynat",
                        help="Bu video + ayarlar zaten işlendi; kayıtlı sonuç aşağıda. "
                             "Canlı akışı yeniden görmek için bas.")
+
+
+def _yon_adi(aci: float) -> str:
+    """0°=sağ, 90°=yukarı açısını 8 yönlü okunur isme çevirir (görüntü düzleminde)."""
+    adlar = ["sağa", "sağ-yukarı", "yukarı", "sol-yukarı", "sola", "sol-aşağı", "aşağı", "sağ-aşağı"]
+    return adlar[int(((aci + 22.5) % 360) // 45)]
 
 
 def _canli_oynat():
@@ -117,7 +127,8 @@ def _canli_oynat():
     """
     t0 = time.perf_counter()
     son_metrik, uyku = 0.0, 0.0  # uyku: gerçek zamanlı oynatma için beklenen toplam süre
-    for d in takip_akisi(video_yolu, weights=weights, conf=conf, tracker=tracker):
+    for d in takip_akisi(video_yolu, weights=weights, conf=conf, tracker=tracker,
+                         vektor=vektor):
         hedef = t0 + (d["no"] - 1) / d["giris_fps"]  # bu karenin ekranda görünmesi gereken an
         simdi = time.perf_counter()
         son_kare = d["toplam"] and d["no"] >= d["toplam"]
@@ -140,6 +151,12 @@ def _canli_oynat():
             k_fps.metric("İşleme hızı (FPS)", f"{d['no'] / isleme:.1f}" if isleme > 0 else "-",
                          help="Bekleme hariç: model + takip + çizim hızı.")
             k_kare.metric("Kare", f"{d['no']}/{d['toplam'] or '?'}")
+            if vektor and d["hareket"]:
+                k_tablo.dataframe(
+                    [{"ID": i, "Hız (px/sn)": round(h["hiz"]), "Yön (°)": round(h["aci"]),
+                      "Yön": _yon_adi(h["aci"]) if h["hiz"] >= MIN_HIZ else "duruyor"}
+                     for i, h in sorted(d["hareket"].items())],
+                    hide_index=True, width="stretch")
     return time.perf_counter() - t0, uyku
 
 
@@ -158,7 +175,7 @@ if sonuc is None or tekrar:
              "yol": str(cikti), "sure": sure, **ist}
     st.session_state.sonuclar[anahtar] = sonuc
     durum.success("Video bitti. Kayıtlı sonuç aşağıda.")
-    k_id.empty(); k_fps.empty(); k_kare.empty()
+    k_id.empty(); k_fps.empty(); k_kare.empty(); k_tablo.empty()
 
 st.subheader("Kayıtlı sonuç")
 st.video(sonuc["video"], format="video/mp4")

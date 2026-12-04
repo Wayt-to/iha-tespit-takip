@@ -1,13 +1,15 @@
 """SAHİBİ: Kişi 3 (Takip & Arayüz)
 
 Videoda İHA tespiti (YOLO11) + takip (ByteTrack / BoT-SORT, Ultralytics içinde hazır)
-yapar; kutu, "ID n", güven skoru ve son 30 karelik iz çizgisi çizilmiş çıktı videosunu
+yapar; kutu, "ID n", güven skoru, son 30 karelik iz çizgisi ve hareket vektörü (Kalman
+hızından tahmin edilen yön + hız oku) çizilmiş çıktı videosunu
 results/videos/<girdi_adı>_<tracker>.mp4 olarak tarayıcıda oynayan H.264 formatında kaydeder.
 
 Çalıştırma (repo kökünden, venv aktifken):
     python scripts/track.py --source data/videos/test.mp4
     python scripts/track.py --source data/videos/test.mp4 --tracker botsort.yaml --conf 0.3
     python scripts/track.py --source 0            # webcam
+    python scripts/track.py --source X.mp4 --vektor-yok   # hareket oku çizme
 
 SÖZLEŞME (app.py bunu import eder, imzayı değiştirme):
     run_tracking(source, weights="models/weights/best.pt", conf=0.25,
@@ -41,6 +43,9 @@ FALLBACK_WEIGHTS = "yolo11n.pt"
 OUTPUT_DIR = ROOT / "results" / "videos"
 TRAIL_LEN = 30  # iz çizgisi için tutulan kare sayısı
 TRACKERS = ("bytetrack.yaml", "botsort.yaml")
+VEKTOR_SURE = 0.5   # hareket oku: kaç saniye sonraki tahmini konumu gösterir
+MIN_HIZ = 15.0      # px/sn; bundan yavaşsa ok yerine "duruyor" noktası çizilir
+HIZ_YUMUSATMA = 0.5 # hız için üstel ortalama katsayısı (titremeyi azaltır)
 
 _son_istatistik = {"benzersiz_id": 0, "fps": 0.0, "kare": 0}
 _son_cikti = None
@@ -76,8 +81,62 @@ def _renk(track_id: int) -> tuple:
     return tuple(int(c) for c in bgr)
 
 
-def _ciz(frame, boxes, izler):
-    """Kutu + 'ID n güven' etiketi + iz çizgisi çizer."""
+def _kalman_hizlari(model) -> dict:
+    """Tracker'ın Kalman durumundan aktif izlerin hızını okur: {id: (vx, vy)} px/kare.
+
+    ByteTrack (XYAH) ve BoT-SORT (XYWH) durum vektörlerinde 4. ve 5. elemanlar merkezin
+    x/y hızıdır. Kalman filtresi ölçüm gürültüsünü zaten süzdüğü için ham konum farkından
+    daha kararlı bir yön tahmini verir.
+    """
+    trackers = getattr(getattr(model, "predictor", None), "trackers", None)
+    if not trackers:
+        return {}
+    hizlar = {}
+    for t in trackers[0].tracked_stracks:
+        if t.is_activated and t.mean is not None:
+            hizlar[int(t.track_id)] = (float(t.mean[4]), float(t.mean[5]))
+    return hizlar
+
+
+def _hareket_hesapla(hizlar: dict, onceki: dict, fps: float) -> dict:
+    """Kalman hızını yumuşatır; {id: {"vx","vy" (px/sn), "hiz" (px/sn), "aci" (derece)}} döner.
+
+    Açı: 0° = sağa, 90° = yukarı (saat yönünün tersi; görüntüde y aşağı doğru arttığı için
+    vy'nin işareti çevrilir).
+    """
+    hareket = {}
+    for tid, (vx, vy) in hizlar.items():
+        vx, vy = vx * fps, vy * fps
+        if tid in onceki:
+            a = HIZ_YUMUSATMA
+            vx = a * vx + (1 - a) * onceki[tid]["vx"]
+            vy = a * vy + (1 - a) * onceki[tid]["vy"]
+        hareket[tid] = {"vx": vx, "vy": vy, "hiz": float(np.hypot(vx, vy)),
+                        "aci": float(np.degrees(np.arctan2(-vy, vx)) % 360)}
+    return hareket
+
+
+def _ok_ciz(frame, merkez, h, renk):
+    """Merkezden VEKTOR_SURE saniye sonraki tahmini konuma ok + hız/yön etiketi."""
+    cx, cy = merkez
+    if h["hiz"] < MIN_HIZ:
+        cv2.circle(frame, (cx, cy), 4, (255, 255, 255), -1, cv2.LINE_AA)
+        cv2.circle(frame, (cx, cy), 4, renk, 2, cv2.LINE_AA)
+        return
+    ux = int(round(cx + h["vx"] * VEKTOR_SURE))
+    uy = int(round(cy + h["vy"] * VEKTOR_SURE))
+    # beyaz kontur + ID rengi: her arka planda görünsün
+    cv2.arrowedLine(frame, (cx, cy), (ux, uy), (255, 255, 255), 5, cv2.LINE_AA, tipLength=0.25)
+    cv2.arrowedLine(frame, (cx, cy), (ux, uy), renk, 2, cv2.LINE_AA, tipLength=0.25)
+    etiket = f"{h['hiz']:.0f}px/s {h['aci']:.0f}deg"
+    fs = max(0.45, frame.shape[1] / 1280 * 0.6)  # yazı boyu çözünürlükle ölçeklensin
+    for kalin, r in ((3, (0, 0, 0)), (1, (255, 255, 255))):
+        cv2.putText(frame, etiket, (ux + 6, uy + 6), cv2.FONT_HERSHEY_SIMPLEX, fs, r, kalin,
+                    cv2.LINE_AA)
+
+
+def _ciz(frame, boxes, izler, hareket=None):
+    """Kutu + 'ID n güven' etiketi + iz çizgisi (+ varsa hareket vektörü) çizer."""
     if boxes is None or boxes.id is None:
         return frame
     xyxy = boxes.xyxy.cpu().numpy().astype(int)
@@ -96,6 +155,8 @@ def _ciz(frame, boxes, izler):
         for i in range(1, len(pts)):
             kalinlik = max(1, int(3 * i / len(pts)))
             cv2.line(frame, pts[i - 1], pts[i], renk, kalinlik, cv2.LINE_AA)
+        if hareket is not None and tid in hareket:
+            _ok_ciz(frame, ((x1 + x2) // 2, (y1 + y2) // 2), hareket[tid], renk)
     return frame
 
 
@@ -153,11 +214,14 @@ def _tracker_cfg(tracker: str, conf: float) -> tuple:
     return str(gecici), low
 
 
-def takip_akisi(source, weights=DEFAULT_WEIGHTS, conf=0.25, tracker="bytetrack.yaml"):
+def takip_akisi(source, weights=DEFAULT_WEIGHTS, conf=0.25, tracker="bytetrack.yaml",
+                vektor=True):
     """Kare kare takip yapan üreteç (app.py'de canlı gösterim için).
 
     Her karede {"kare": çizimli BGR kare, "no": i, "toplam": N (bilinmiyorsa 0),
-    "giris_fps": kaynak videonun FPS'i, "benzersiz_id": n, "fps": anlık ortalama} döner. Bitince çıktı videosunu kapatır,
+    "giris_fps": kaynak videonun FPS'i, "benzersiz_id": n, "fps": anlık ortalama,
+    "hareket": {id: {"vx","vy","hiz" (px/sn), "aci" (0°=sağ, 90°=yukarı)}}}.
+    vektor=True ise her İHA'ya Kalman hızından hesaplanan hareket oku çizilir. döner. Bitince çıktı videosunu kapatır,
     H.264'e çevirir ve son_istatistik()/son_cikti() değerlerini günceller.
     """
     global _son_istatistik, _son_cikti
@@ -188,6 +252,7 @@ def takip_akisi(source, weights=DEFAULT_WEIGHTS, conf=0.25, tracker="bytetrack.y
             giris_fps = f
 
     izler = defaultdict(lambda: deque(maxlen=TRAIL_LEN))
+    hareket = {}
     benzersiz = set()
     yazici, codec, kare = None, None, 0
     tracker_yaml, det_conf = _tracker_cfg(tracker, conf)
@@ -198,7 +263,8 @@ def takip_akisi(source, weights=DEFAULT_WEIGHTS, conf=0.25, tracker="bytetrack.y
             frame = r.orig_img.copy()
             if r.boxes is not None and r.boxes.id is not None:
                 benzersiz.update(r.boxes.id.cpu().numpy().astype(int).tolist())
-            frame = _ciz(frame, r.boxes, izler)
+            hareket = _hareket_hesapla(_kalman_hizlari(model), hareket, giris_fps)
+            frame = _ciz(frame, r.boxes, izler, hareket if vektor else None)
             if yazici is None:
                 h, w = frame.shape[:2]
                 yazici, codec = _yazici_ac(gecici, giris_fps, (w, h))
@@ -206,7 +272,8 @@ def takip_akisi(source, weights=DEFAULT_WEIGHTS, conf=0.25, tracker="bytetrack.y
             kare += 1
             gecen = time.perf_counter() - t0
             yield {"kare": frame, "no": kare, "toplam": toplam, "giris_fps": giris_fps,
-                   "benzersiz_id": len(benzersiz), "fps": kare / gecen if gecen > 0 else 0.0}
+                   "benzersiz_id": len(benzersiz), "fps": kare / gecen if gecen > 0 else 0.0,
+                   "hareket": hareket}
     finally:
         if yazici is not None:
             yazici.release()
@@ -249,9 +316,16 @@ def main():
     ap.add_argument("--weights", default=DEFAULT_WEIGHTS)
     ap.add_argument("--conf", type=float, default=0.25)
     ap.add_argument("--tracker", default="bytetrack.yaml", choices=TRACKERS)
+    ap.add_argument("--vektor-yok", action="store_true", help="Hareket vektörü (ok) çizme")
     a = ap.parse_args()
 
-    yol = run_tracking(a.source, weights=a.weights, conf=a.conf, tracker=a.tracker)
+    if a.vektor_yok:
+        for _ in takip_akisi(a.source, weights=a.weights, conf=a.conf, tracker=a.tracker,
+                             vektor=False):
+            pass
+        yol = son_cikti()
+    else:
+        yol = run_tracking(a.source, weights=a.weights, conf=a.conf, tracker=a.tracker)
     s = son_istatistik()
     print(f"Çıktı: {yol}")
     print(f"Benzersiz İHA (ID) sayısı: {s['benzersiz_id']}")
