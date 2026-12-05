@@ -137,15 +137,15 @@ Eğitimde tüm görüntüler, en-boy oranı korunarak ve dolgu (letterbox) uygul
 
 ### 3.6. Test Videoları
 
-Veri setindeki görüntülerden bağımsız olarak, uçtan uca tespit ve takip sisteminin nitel değerlendirmesi için üç kısa test videosu kullanılmaktadır. Bu videolar eğitimde kullanılmamakta, yalnızca test ve demo amacıyla işlenmektedir. Videolar farklı zorluk düzeylerini temsil edecek biçimde seçilmiştir: açık gökyüzünde tek bir İHA içeren "kolay" senaryo; küçük bir İHA'nın yaklaşık 14 saniye boyunca bir çatının arkasında kalarak görüş alanından çıktığı, dolayısıyla hem küçük nesne tespitini hem de örtülme sonrası kimlik korunmasını sınayan "zor" senaryo; ve hiç İHA içermeyen, yalnızca bir kuş sürüsünün yer aldığı "negatif" senaryo. Son video, Bölüm 2.4'te vurgulanan İHA–kuş karışıklığına bağlı yanlış pozitifleri gözlemlemek amacıyla eklenmiştir. Üç video da 1280×720 çözünürlükte ve H.264 kodlamalıdır. FFmpeg sahne değişimi skoru tüm karelerde en çok 0,019 olduğundan videolarda sahne kesmesi bulunmamaktadır; bu, takipte görülecek kimlik değişimlerinin kurgu kesmelerinden değil, sahnenin kendisinden kaynaklanacağı anlamına gelmektedir. Videoların kaynakları ve özellikleri Tablo 3.4'te verilmiştir.
+Veri setindeki görüntülerden bağımsız olarak, uçtan uca tespit ve takip sisteminin nitel değerlendirmesi için üç kısa test videosu kullanılmaktadır. Bu videolar eğitimde kullanılmamakta, yalnızca test ve demo amacıyla işlenmektedir. Videolar farklı zorluk düzeylerini temsil edecek biçimde seçilmiştir: açık gökyüzünde tek bir İHA içeren "kolay" senaryo; küçük bir İHA'nın yaklaşık 14 saniye boyunca bir çatının arkasında kalarak görüş alanından çıktığı, dolayısıyla hem küçük nesne tespitini hem de örtülme sonrası kimlik korunmasını sınayan "zor" senaryo; ve hiç İHA içermeyen, yalnızca bir kuş sürüsünün yer aldığı "negatif" senaryo. Son video, Bölüm 2.4'te vurgulanan İHA–kuş karışıklığına bağlı yanlış pozitifleri gözlemlemek amacıyla eklenmiştir. Üç video da 1280×720 çözünürlükte ve H.264 kodlamalıdır. FFmpeg sahne değişimi skoru tüm karelerde en çok 0,019 olduğundan videolarda sahne kesmesi bulunmamaktadır; bu, takipte görülecek kimlik değişimlerinin kurgu kesmelerinden değil, sahnenin kendisinden kaynaklanacağı anlamına gelmektedir. Kolay ve negatif senaryo videoları YouTube'da Creative Commons Atıf (CC BY) lisansıyla yayımlanmıştır [K1-27], [K1-29]; kolay senaryo videosunun açıklamasında özgün kaynak olarak Pexels gösterilmektedir. Zor senaryo videosu ise standart YouTube lisansıyla yayımlanmıştır [K1-28]; bu video yalnızca eğitim amacıyla, ticari olmayan bir ders ödevi kapsamında ve kaynağı belirtilerek kullanılmıştır. Videoların kaynakları, lisansları ve özellikleri Tablo 3.4'te verilmiştir.
 
 **Tablo 3.4.** Test videoları (tümü 1280×720, H.264, sahne kesmesiz).
 
-| Video | Kaynak (lisans) | Süre (sn) | Kare hızı (fps) | Senaryo |
-|---|---|---:|---:|---|
-| `kolay_tek_drone_acik_gokyuzu.mp4` | YouTube `-iASFN-Xj6c`; özgün kaynak Pexels 32368171 (CC BY) | 15,6 | 59,94 | Kolay: açık gökyüzünde tek İHA |
-| `zor_kucuk_drone_cati_arkasi.mp4` | YouTube `urAZW6IM77c`, 0:16–0:46 aralığı (standart YouTube lisansı) | 30,0 | 59,94 | Zor: küçük İHA, ~14 sn çatı arkasında örtülme |
-| `negatif_kus_surusu.mp4` | YouTube `KLezgwLA_94` (CC BY) | 18,2 | 29,97 | Negatif: İHA yok, kuş sürüsü |
+| Video | Kaynak | Lisans | Süre (sn) | Kare hızı (fps) | Senaryo |
+|---|---|---|---:|---:|---|
+| `kolay_tek_drone_acik_gokyuzu.mp4` | YouTube `-iASFN-Xj6c` [K1-27]; özgün kaynak Pexels 32368171 | CC BY (YouTube) | 15,6 | 59,94 | Kolay: açık gökyüzünde tek İHA |
+| `zor_kucuk_drone_cati_arkasi.mp4` | YouTube `urAZW6IM77c` [K1-28], 0:16–0:46 aralığı | Standart YouTube lisansı; yalnızca eğitim amaçlı | 30,0 | 59,94 | Zor: küçük İHA, ~14 sn çatı arkasında örtülme |
+| `negatif_kus_surusu.mp4` | YouTube `KLezgwLA_94` [K1-29] | CC BY (YouTube) | 18,2 | 29,97 | Negatif: İHA yok, kuş sürüsü |
 
 ### 3.7. Sınırlılıklar
 

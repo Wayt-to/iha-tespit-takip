@@ -48,3 +48,6 @@ models/weights/   best.pt (Git dışı)
 results/          metrics/, figures/, videos/
 docs/             rapor/, sunum/
 ```
+
+## Veri ve Lisans Notu
+Test videosu `data/videos/zor_kucuk_drone_cati_arkasi.mp4` ([YouTube: urAZW6IM77c](https://www.youtube.com/watch?v=urAZW6IM77c)) **standart YouTube lisanslıdır** ve yalnızca bu ders ödevinde eğitim amaçlı kullanılır. Videolar Git'e girmez. **Repo ileride public yapılırsa** bu video, ondan üretilen çıktılar (`results/videos/`, ekran görüntüleri) ve demo kaydındaki bölümleri kaldırılmalıdır. Diğer iki test videosu YouTube'da CC BY (Creative Commons Atıf) lisanslı, veri setleri (Roboflow) CC BY 4.0'dır; kaynakları `docs/rapor/04_sonuc_kaynakca.md` içindedir.
