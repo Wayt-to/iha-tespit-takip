@@ -18,11 +18,20 @@ Ne yapar:
       (DRONE_SINIF_ADLARI + --drone-sinif); diğer sınıfların kutuları silinir, görüntü kalır
       (boş etiket = arka plan). Eşleşme yoksa ya da belirsizse hata verip durur.
     * Video kareleri (--video-desen, varsayılan VARSAYILAN_VIDEO_DESENLERI) VİDEO BAZINDA
-      yeniden bölünür (her video tek bir split'e; sızıntı önlenir). Gruplanamayan görüntüler
-      kaynaktaki orijinal split'lerinde kalır (ya da --gruplanamayan ile tek bir split'e gider).
-    * Video dışı görüntülerde split'ler arası kopyalar (16x16 ortalama hash, Hamming mesafesi
-      <= --kopya-esik, varsayılan 0) bulunur; train > val > test önceliğiyle yalnızca biri
-      tutulur. Eşiğe yakın (atılmayan) çiftler incelenmek üzere raporda listelenir.
+      yeniden bölünür (her video tek bir split'e; sızıntı önlenir). Bölme katmanlıdır: her
+      (kaynak, desen etiketi) katmanı kendi içinde --oran'a göre bölünür. Gruplanamayan
+      görüntüler kaynaktaki orijinal split'lerinde kalır, --gruplanamayan ile tek bir split'e
+      gider ya da 'at' ile hiç alınmaz.
+    * Desen biçimi [ONEK=]REGEX[->SABIT_AD][@UST][#ETIKET]: '@UST' grup (video/sekans) başına
+      en fazla UST kare alır (doğal ad sırasına göre eşit aralıklı, deterministik seçim);
+      '#ETIKET' o desenin karelerini etiketler (raporda kaynak içi ve split başına oranı yazılır).
+    * Split'ler arası kopyalar (16x16 ortalama hash, Hamming mesafesi <= --kopya-esik,
+      varsayılan 0) bulunur; train > val > test önceliğiyle yalnızca biri tutulur. Aynı kaynağın
+      iki video karesi arasındaki çiftler hariç tüm çiftler karşılaştırılır (kaynaklar arası
+      kopyalar video kareleri dahil yakalanır). Eşiğe yakın (atılmayan) çiftler raporlanır.
+    * --arka-plan-ust ORAN: bölme ve kopya ayıklamadan sonra YALNIZCA train'de arka plan (boş
+      etiket) oranı ORAN'ı aşıyorsa video DIŞI arka planlardan tohumla rastgele atar (atılan
+      dosyalar raporda). val/test'e dokunulmaz.
     * Dosya adlarına kaynak öneki eklenir; <cikti>/BOLUNME_RAPORU.md yazılır; sonunda
       çıktı üzerinde normal doğrulama otomatik çalışır.
 
@@ -34,19 +43,28 @@ Not: data/data.yaml bu script tarafından ÜRETİLMEZ (scripts/download_data.py 
     python scripts/prepare_data.py --dataset ../datasets/drone --tek-sinif --onayla   # yerinde değiştirir
     python scripts/prepare_data.py --birlestir --kaynak ../datasets/raw/drone-vs-bird-v3 \
         [--kaynak ../datasets/aday/X ...] --cikti ../datasets/drone \
-        [--oran 0.7 0.2 0.1] [--tohum 42] [--video-desen [ONEK=]REGEX[->AD] ...] \
-        [--gruplanamayan [ONEK=]{orijinal,train,val,test}] [--drone-sinif AD ...] [--kopya-esik 0] \
-        [--uzerine-yaz]
-    Örnek (UAV_tv'nin gruplanamayan kareleri train'e, kendi sekans deseniyle):
-        ... --kaynak ../datasets/aday/uav_tv --gruplanamayan uav_tv=train \
-            --video-desen 'uav_tv=<REGEX, 1. grup = sekans adı>'
-    (ONEK = kaynak klasör adı, harf/rakam dışı karakterler '-' yapılır.)
+        [--oran 0.7 0.2 0.1] [--tohum 42] [--video-desen [ONEK=]REGEX[->AD][@UST][#ETIKET] ...] \
+        [--gruplanamayan [ONEK=]{orijinal,train,val,test,at}] [--drone-sinif AD ...] \
+        [--kopya-esik 0] [--arka-plan-ust 0.30] [--uzerine-yaz]
+    Örnek (v3 + UAV_tv; Anti-UAV sekansı başına 8 kare ve 'antiuav' etiketi, UAV_WImage en
+    fazla 600 kare, gruplanamayan UAV_tv kareleri atılır):
+        python scripts/prepare_data.py --birlestir --kaynak ../datasets/raw/drone-vs-bird-v3 \
+            --kaynak ../datasets/aday/uav_tv \
+            --video-desen 'uav_tv=^(\d{8}_\d{6}_\d+_\d+)_visibleI\d+_jpg\.rf\.@8#antiuav' \
+            --video-desen 'uav_tv=^(\d+)_Image\d+_jpg\.rf\.->Image_\1' \
+            --video-desen 'uav_tv=^\d+Image\d+_jpg\.rf\.->ImageBitisik' \
+            --video-desen 'uav_tv=^UAV_WImage_->UAV_WImage@600' \
+            --gruplanamayan uav_tv=at --kopya-esik 3 --arka-plan-ust 0.30 --cikti ../datasets/drone
+    (ONEK = kaynak klasör adı; harf/rakam dışı karakterler '-' yapılır, iki yazım da kabul
+    edilir: uav_tv = uav-tv. Önekli desen verilen kaynakta varsayılan desenler kullanılmaz;
+    önek verilmeyen kaynak varsayılanı alır.)
 
 Notebook'tan da kullanılabilir: `from prepare_data import kutulari_oku, split_klasorleri`.
 """
 
 import argparse
 import hashlib
+import math
 import random
 import re
 import shutil
@@ -79,7 +97,7 @@ BELIRSIZ_ANAHTARLAR = ("drone", "uav")
 #                                                 komşu kareler birbirine çok benzer -> tek grup)
 VARSAYILAN_VIDEO_DESENLERI = [(r"^(video\d+)_\d+_", None), (r"^video\d+_jpg\.", "videoX")]
 # Hiçbir video desenine uymayan görüntüler: orijinal split'inde kalır ya da tamamı bir split'e.
-GRUPLANAMAYAN_SECENEKLERI = ("orijinal", "train", "val", "test")
+GRUPLANAMAYAN_SECENEKLERI = ("orijinal", "train", "val", "test", "at")
 AHASH_BOYUT = 16             # split'ler arası kopya tespiti: 16x16 gri ortalama hash
 VARSAYILAN_KOPYA_ESIK = 0    # bu Hamming mesafesine kadar olanlar kopya sayılıp atılır
 YAKIN_KOPYA_BILGI_ESIK = 4   # bundan küçük/eşit (ama atılmayan) split'ler arası çiftler raporda listelenir
@@ -394,8 +412,12 @@ def sinif_eslemesi(kaynak: Path, ek_adlar) -> tuple:
     return drone_idler, adlar
 
 
+def _onek_normal(ad: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]+", "-", ad).strip("-") or "kaynak"
+
+
 def _kaynak_oneki(kaynak: Path) -> str:
-    return re.sub(r"[^A-Za-z0-9]+", "-", kaynak.name).strip("-") or "kaynak"
+    return _onek_normal(kaynak.name)
 
 
 def _ic_ice(a: Path, b: Path) -> bool:
@@ -454,26 +476,58 @@ def _etiket_donustur(etiket: Path, drone_idler: set):
     return yeni, say
 
 
+class Desen:
+    """Bir video karesi deseni: regex, sabit grup adı (\1 gibi geri başvurular olabilir),
+    grup başına üst sınır (None = sınırsız) ve isteğe bağlı etiket (raporda oran için)."""
+    def __init__(self, regex: str, sabit=None, ust=None, etiket=None):
+        self.regex, self.sabit, self.ust, self.etiket = re.compile(regex), sabit, ust, etiket
+
+    def __repr__(self):
+        return (f"`{self.regex.pattern}`" + (f" → `{self.sabit}`" if self.sabit else "")
+                + (f" @{self.ust}" if self.ust else "") + (f" #{self.etiket}" if self.etiket else ""))
+
+
+def _desen_coz(d: str):
+    """'REGEX[->SABIT_AD][@UST][#ETIKET]' -> Desen; 'yok' -> None."""
+    etiket = ust = None
+    m = re.search(r"#([A-Za-z0-9_\-]+)$", d)
+    if m:
+        etiket, d = m.group(1), d[:m.start()]
+    m = re.search(r"@(\d+)$", d)
+    if m:
+        ust, d = int(m.group(1)), d[:m.start()]
+        if ust < 1:
+            sys.exit(f"HATA: --video-desen üst sınırı en az 1 olmalı: @{ust}")
+    regex, _, sabit = d.rpartition("->") if "->" in d else (d, "", "")
+    if regex.strip().lower() == "yok":
+        return None
+    desen = Desen(regex, sabit or None, ust, etiket)
+    if desen.sabit is None and desen.regex.groups == 0:
+        sys.exit(f"HATA: --video-desen '{d}': yakalama grubu yok; ya '(...)' ile video adını "
+                 "yakalayın ya da '->SABIT_AD' ile tüm eşleşmelere tek grup adı verin.")
+    return desen
+
+
 def _video_desenleri(desenler, onekler) -> list:
-    """--video-desen değerlerini kaynak başına [(regex, sabit_ad|None), ...] listesine çevirir.
-    Biçim: [ONEK=]REGEX[->SABIT_GRUP_ADI]. ONEK= yoksa önek verilmemiş tüm kaynaklara uygulanır.
-    REGEX 'yok' ise o kaynakta video gruplaması yapılmaz. Hiç verilmeyen kaynak varsayılanı alır."""
+    """--video-desen değerlerini kaynak başına [Desen, ...] listesine çevirir.
+    Biçim: [ONEK=]REGEX[->SABIT_AD][@UST][#ETIKET]. ONEK= yoksa önek verilmemiş tüm kaynaklara
+    uygulanır. REGEX 'yok' ise o kaynakta video gruplaması yapılmaz. Hiç verilmeyen kaynak
+    varsayılanı alır."""
     ozel = defaultdict(list)
     genel = []
     for d in desenler or []:
         hedef = None
         bas, esit, kalan = d.partition("=")
-        if esit and bas in onekler:
-            hedef, d = bas, kalan
-        regex, ok, sabit = d.rpartition("->") if "->" in d else (d, "", "")
-        oge = None if regex.strip().lower() == "yok" else (re.compile(regex), sabit or None)
-        if oge and oge[1] is None and oge[0].groups == 0:
-            sys.exit(f"HATA: --video-desen '{d}': yakalama grubu yok; ya '(...)' ile video adını "
-                     "yakalayın ya da '->SABIT_AD' ile tüm eşleşmelere tek grup adı verin.")
+        if esit and re.fullmatch(r"[\w.\-]+", bas):
+            if _onek_normal(bas) not in onekler:
+                sys.exit(f"HATA: --video-desen '{d}': bilinmeyen kaynak öneki '{bas}'. "
+                         f"Önekler: {onekler}")
+            hedef, d = _onek_normal(bas), kalan
+        oge = _desen_coz(d)
         (ozel[hedef] if hedef else genel).append(oge)
     sonuc = []
     for onek in onekler:
-        liste = ozel.get(onek) or genel or [(re.compile(r), a) for r, a in VARSAYILAN_VIDEO_DESENLERI]
+        liste = ozel.get(onek) or genel or [Desen(r, a) for r, a in VARSAYILAN_VIDEO_DESENLERI]
         sonuc.append([o for o in liste if o is not None])
     return sonuc
 
@@ -483,7 +537,7 @@ def _kaynak_secenegi(degerler, onekler, gecerli, varsayilan) -> list:
     genel, ozel = varsayilan, {}
     for d in degerler or []:
         bas, esit, kalan = d.partition("=")
-        hedef, deger = (bas, kalan) if esit else (None, d)
+        hedef, deger = (_onek_normal(bas), kalan) if esit else (None, d)
         if hedef is not None and hedef not in onekler:
             sys.exit(f"HATA: '{d}': bilinmeyen kaynak öneki '{hedef}'. Önekler: {onekler}")
         if deger not in gecerli:
@@ -495,12 +549,30 @@ def _kaynak_secenegi(degerler, onekler, gecerli, varsayilan) -> list:
     return [ozel.get(o, genel) for o in onekler]
 
 
-def _video_grubu(ad: str, desenler) -> str | None:
-    for regex, sabit in desenler:
-        m = regex.search(ad)
+def _video_grubu(ad: str, desenler):
+    """(grup adı, Desen) ya da (None, None). İlk eşleşen desen kazanır."""
+    for desen in desenler:
+        m = desen.regex.search(ad)
         if m:
-            return sabit or m.group(1)
-    return None
+            return (m.expand(desen.sabit) if desen.sabit else m.group(1)), desen
+    return None, None
+
+
+def _dogal_anahtar(ad: str):
+    """Kök adı ('.rf.' öncesi) sayıları sayı olarak karşılaştıracak şekilde böler
+    (kare2 < kare10). Eşitlikte tam ad belirleyicidir."""
+    kok = ad.split(".rf.")[0]
+    return [(0, int(t), "") if t.isdigit() else (1, 0, t) for t in re.split(r"(\d+)", kok)], ad
+
+
+def esit_aralikli_sec(adlar: list, ust: int) -> set:
+    """Doğal sıraya göre dizilmiş adlardan en fazla `ust` tanesini eşit aralıkla (stride)
+    seçer; deterministiktir. Her aralığın ortasındaki kare alınır."""
+    sirali = sorted(adlar, key=_dogal_anahtar)
+    n = len(sirali)
+    if n <= ust:
+        return set(sirali)
+    return {sirali[int((i + 0.5) * n / ust)] for i in range(ust)}
 
 
 def _ortalama_hash(img: Path) -> str | None:
@@ -542,13 +614,16 @@ def _md_tablo(basliklar, satirlar) -> str:
 
 
 def birlestir(kaynaklar, cikti: Path, oran, tohum: int, video_desen, gruplanamayan,
-              ek_drone_adlari, uzerine_yaz: bool, kopya_esik: int = VARSAYILAN_KOPYA_ESIK) -> Path:
+              ek_drone_adlari, uzerine_yaz: bool, kopya_esik: int = VARSAYILAN_KOPYA_ESIK,
+              arka_plan_ust: float | None = None) -> Path:
     splitler = list(CIKTI_SPLIT_KLASORU)          # öncelik sırası: train > val > test
     # ---- 1. Girdi ve güvenlik kontrolleri (dosya sistemine yazmadan önce) ----
     kaynaklar = [Path(k).resolve() for k in kaynaklar]
     cikti = Path(cikti).resolve()
     if len(oran) != 3 or any(o < 0 for o in oran) or abs(sum(oran) - 1) > 1e-6:
         sys.exit(f"HATA: --oran üç negatif olmayan sayı olmalı ve toplamı 1 olmalı: {oran}")
+    if arka_plan_ust is not None and not 0 <= arka_plan_ust < 1:
+        sys.exit(f"HATA: --arka-plan-ust 0 ile 1 arasında olmalı (1 hariç): {arka_plan_ust}")
     for k in kaynaklar:
         if not k.is_dir() or not split_klasorleri(k):
             sys.exit(f"HATA: Kaynak bulunamadı ya da YOLO yapısında değil: {k}")
@@ -572,42 +647,86 @@ def birlestir(kaynaklar, cikti: Path, oran, tohum: int, video_desen, gruplanamay
         print(f"--uzerine-yaz: önceki çıktı siliniyor: {cikti}")
         shutil.rmtree(cikti)
 
-    # ---- 2. Plan: her görüntü için hedef split ----
+    # ---- 2. Plan: her görüntü için grup, üst sınır seçimi, hedef split ----
     print("\n=== Sınıf eşlemesi ===")
-    kayitlar = []   # dict: no, split (kaynaktaki), img, grup, hedef, ad
+    tum = []        # dict: no, split (kaynaktaki), img, grup, desen, ad, (sonra) hedef
+    kaynak_say = [Counter() for _ in kaynaklar]
     for no, (k, onek, (drone_idler, adlar)) in enumerate(zip(kaynaklar, onekler, eslemeler)):
         for sid, ad in sorted(adlar.items()):
             durum = "-> 0 (drone)" if sid in drone_idler else "-> SİLİNİR (görüntü arka plan kalır)"
             print(f"  [{onek}] {sid}: {ad!r} {durum}")
         for split, klasor in split_klasorleri(k).items():
             for img in _goruntuler(klasor):
-                g = _video_grubu(img.name, desenler[no])
-                kayitlar.append({"no": no, "split": split, "img": img,
-                                 "grup": f"{onek}/{g}" if g else None,
-                                 "ad": f"{onek}__{img.name}"})
+                g, desen = _video_grubu(img.name, desenler[no])
+                tum.append({"no": no, "split": split, "img": img, "desen": desen,
+                            "grup": f"{onek}/{g}" if g else None, "ad": f"{onek}__{img.name}"})
+                kaynak_say[no]["kaynakta"] += 1
 
+    # 2a. Gruplanamayan + 'at'
+    kayitlar = []
+    for r in tum:
+        if not r["grup"] and grupsuz[r["no"]] == "at":
+            kaynak_say[r["no"]]["gruplanamayan_atilan"] += 1
+        else:
+            kayitlar.append(r)
+
+    # 2b. Grup başına üst sınır (desende @UST): doğal ad sırasına göre eşit aralıklı seçim
+    grup_kayit = defaultdict(list)
+    for r in kayitlar:
+        if r["grup"]:
+            grup_kayit[r["grup"]].append(r)
+    grup_bilgi = {}   # grup -> {kaynakta, secilen, ust, etiket}
+    secilen_adlar = set()
+    for g, rs in grup_kayit.items():
+        desen = rs[0]["desen"]
+        secim = esit_aralikli_sec([r["ad"] for r in rs], desen.ust) if desen.ust else \
+            {r["ad"] for r in rs}
+        secilen_adlar |= secim
+        grup_bilgi[g] = {"kaynakta": len(rs), "secilen": len(secim), "ust": desen.ust,
+                         "etiket": desen.etiket, "no": rs[0]["no"]}
+        kaynak_say[rs[0]["no"]]["ust_sinir_atilan"] += len(rs) - len(secim)
+    kayitlar = [r for r in kayitlar if not r["grup"] or r["ad"] in secilen_adlar]
+
+    # Katmanlı bölme: her (kaynak, etiket) katmanı kendi içinde oranlara göre bölünür; böylece
+    # her split her kaynaktan ve etiketli (ör. antiuav) kareden oranında pay alır (küçük
+    # etiketli sekanslar büyük videoların bıraktığı açığı doldurup test'te yığılmaz).
     videolar = Counter(r["grup"] for r in kayitlar if r["grup"])
-    video_split = video_bol(videolar, oran, tohum) if videolar else {}
+    katmanlar = defaultdict(dict)
+    for v, n in videolar.items():
+        katmanlar[(grup_bilgi[v]["no"], grup_bilgi[v]["etiket"] or "")][v] = n
+    video_split = {}
+    for katman in sorted(katmanlar):
+        video_split.update(video_bol(katmanlar[katman], oran, tohum))
     video_kaynak_split = defaultdict(Counter)   # video -> kaynaktaki eski split dağılımı
     for r in kayitlar:
+        r["etiket"] = r["desen"].etiket if r["desen"] else None
         if r["grup"]:
             video_kaynak_split[r["grup"]][r["split"]] += 1
             r["hedef"] = video_split[r["grup"]]
         else:
             secim = grupsuz[r["no"]]
             r["hedef"] = r["split"] if secim == "orijinal" else secim
+        r["satirlar"], r["say"] = _etiket_donustur(
+            r["img"].parent.parent / "labels" / f"{r['img'].stem}.txt", eslemeler[r["no"]][0])
 
-    # Video dışı görüntülerde split'ler arası kopya (ortalama hash, Hamming <= kopya_esik):
-    # kopya bileşenlerinde train > val > test önceliğiyle en yüksek öncelikli split'tekiler tutulur.
-    print("\nVideo dışı görüntülerde algısal hash hesaplanıyor...")
+    # ---- 2c. Split'ler arası kopyalar (ortalama hash, Hamming <= kopya_esik) ----
+    # Tüm (seçilmiş) görüntüler hash'lenir. Bir çift, AYNI kaynağın iki video karesi değilse
+    # değerlendirilir (aynı video zaten tek split'te; aynı kaynağın farklı videoları arasındaki
+    # benzerlik sabit kamera/sahne kaynaklı olabilir, video gruplaması bunu ele alır). Böylece
+    # kaynaklar arası (ör. v3 <-> UAV_tv) kopyalar video kareleri dahil yakalanır.
+    # Kopya bileşenlerinde train > val > test önceliğiyle en yüksek öncelikli split'tekiler tutulur.
+    print(f"\nAlgısal hash hesaplanıyor ({len(kayitlar)} görüntü)...")
     adaylar, hashler = [], []
     for r in kayitlar:
-        if not r["grup"]:
-            h = _ortalama_hash(r["img"])
-            if h is not None and h.strip("0") and h.strip("f"):   # düz renkli görüntüleri atla
-                adaylar.append(r)
-                hashler.append(h)
-    ciftler = _yakin_ciftler(hashler, max(kopya_esik, YAKIN_KOPYA_BILGI_ESIK))
+        h = _ortalama_hash(r["img"])
+        if h is not None and h.strip("0") and h.strip("f"):   # düz renkli görüntüleri atla
+            adaylar.append(r)
+            hashler.append(h)
+
+    def gecerli_cift(a, b):
+        return not (a["grup"] and b["grup"] and a["no"] == b["no"])
+    ciftler = [(i, j, d) for i, j, d in _yakin_ciftler(hashler, max(kopya_esik, YAKIN_KOPYA_BILGI_ESIK))
+               if gecerli_cift(adaylar[i], adaylar[j])]
     ebeveyn = list(range(len(adaylar)))
 
     def kok(i):
@@ -629,47 +748,80 @@ def birlestir(kaynaklar, cikti: Path, oran, tohum: int, video_desen, gruplanamay
         en_iyi = min(hedefler, key=splitler.index)
         tutulan = next(r for r in grup if r["hedef"] == en_iyi)
         for r in grup:
-            if r["hedef"] != en_iyi:
-                r["atildi"] = True
+            if r["hedef"] == en_iyi:
+                r["kopya_tutulan"] = True
+            else:
+                r["atildi"] = "kopya"
                 atilanlar.append((r, tutulan))
     yakinlar = sorted(((adaylar[i], adaylar[j], d) for i, j, d in ciftler
                        if d > kopya_esik and adaylar[i]["hedef"] != adaylar[j]["hedef"]
                        and not adaylar[i].get("atildi") and not adaylar[j].get("atildi")),
                       key=lambda x: (x[2], x[0]["ad"]))
 
-    # ---- 3. Kopyala + etiketleri dönüştür ----
+    # ---- 2d. Arka plan üst sınırı (yalnızca train; yalnızca video DIŞI arka planlar atılır) ----
+    arka_plan_atilan, arka_plan_uyari = [], None
+    if arka_plan_ust is not None:
+        train = [r for r in kayitlar if r["hedef"] == "train" and not r.get("atildi")]
+        bos = [r for r in train if not r["satirlar"]]
+        n, b = len(train), len(bos)
+        if b > arka_plan_ust * n:
+            gerekli = math.ceil((b - arka_plan_ust * n) / (1 - arka_plan_ust) - 1e-9)
+            adaylar_ap = sorted((r for r in bos if not r["grup"] and not r.get("kopya_tutulan")),
+                                key=lambda r: r["ad"])
+            if gerekli > len(adaylar_ap):
+                arka_plan_uyari = (f"UYARI: train arka plan oranını {arka_plan_ust:.2f}'e indirmek "
+                                   f"için {gerekli} görüntü atılmalıydı ama yalnızca "
+                                   f"{len(adaylar_ap)} video dışı aday vardı; hepsi atıldı, "
+                                   "sınır aşılıyor.")
+                print(arka_plan_uyari)
+                gerekli = len(adaylar_ap)
+            arka_plan_atilan = sorted(random.Random(tohum).sample(adaylar_ap, gerekli),
+                                      key=lambda r: r["ad"])
+            for r in arka_plan_atilan:
+                r["atildi"] = "arka_plan"
+
+    # ---- 3. Kopyala + etiketleri yaz ----
     for d in CIKTI_SPLIT_KLASORU.values():
         (cikti / d / "images").mkdir(parents=True, exist_ok=True)
         (cikti / d / "labels").mkdir(parents=True, exist_ok=True)
-    kaynak_say = [Counter() for _ in kaynaklar]
+    etiketler = sorted({r["etiket"] for r in kayitlar if r["etiket"]})
     split_say = {s: Counter() for s in splitler}
+    grup_say = defaultdict(Counter)              # grup -> {yazilan, kopya_atilan}
     md5_split = defaultdict(set)
     for r in kayitlar:
         if r.get("atildi"):
-            kaynak_say[r["no"]]["kopya_atilan"] += 1
+            kaynak_say[r["no"]][f"{r['atildi']}_atilan"] += 1
+            if r["grup"]:
+                grup_say[r["grup"]][f"{r['atildi']}_atilan"] += 1
             continue
-        hedef, ad, img = r["hedef"], r["ad"], r["img"]
+        hedef, ad, img, satirlar = r["hedef"], r["ad"], r["img"], r["satirlar"]
         d = cikti / CIKTI_SPLIT_KLASORU[hedef]
         veri = img.read_bytes()
         (d / "images" / ad).write_bytes(veri)
         md5_split[hashlib.md5(veri).hexdigest()].add((hedef, ad))
-        satirlar, say = _etiket_donustur(img.parent.parent / "labels" / f"{img.stem}.txt",
-                                         eslemeler[r["no"]][0])
         (d / "labels" / f"{Path(ad).stem}.txt").write_text(
             "\n".join(satirlar) + ("\n" if satirlar else ""))
-        kaynak_say[r["no"]] += say
+        kaynak_say[r["no"]] += r["say"]
         kaynak_say[r["no"]]["goruntu"] += 1
+        if r["etiket"]:
+            kaynak_say[r["no"]][f"etiket_{r['etiket']}"] += 1
+        if r["grup"]:
+            grup_say[r["grup"]]["yazilan"] += 1
         ss = split_say[hedef]
         ss["goruntu"] += 1
         ss["kutu"] += len(satirlar)
         ss["arka_plan"] += 0 if satirlar else 1
         ss["video_karesi" if r["grup"] else "video_disi"] += 1
+        ss[f"kaynak_{r['no']}"] += 1
+        if r["etiket"]:
+            ss[f"etiket_{r['etiket']}"] += 1
     capraz_md5 = [sorted(s) for s in md5_split.values() if len({sp for sp, _ in s}) > 1]
 
     # ---- 4. Rapor ----
     md = ["# Bölünme Raporu\n",
           f"Üretici: `scripts/prepare_data.py --birlestir` · oran (train/val/test) = "
-          f"{'/'.join(str(o) for o in oran)} · tohum = {tohum}\n",
+          f"{'/'.join(str(o) for o in oran)} · tohum = {tohum} · kopya eşiği = {kopya_esik} · "
+          f"train arka plan üst sınırı = {arka_plan_ust if arka_plan_ust is not None else 'yok'}\n",
           "Kaynaklar salt okunur kullanıldı; dosyalar kopyalandı, adlara `<önek>__` eklendi. "
           "Tek sınıf: `0: drone`. Diğer sınıfların kutuları silindi (görüntü arka plan olarak "
           "kaldı); bozuk ve 0-1 dışı satırlar atıldı.\n",
@@ -681,49 +833,107 @@ def birlestir(kaynaklar, cikti: Path, oran, tohum: int, video_desen, gruplanamay
         esleme = ", ".join(f"{sid}:{ad}{'→0' if sid in drone_idler else '→sil'}"
                            for sid, ad in sorted(adlar.items()))
         silinen = sum(v for kk, v in say.items() if kk.startswith("silinen_sinif_"))
-        desen = "<br>".join(f"`{rx.pattern}`" + (f" → `{s}`" if s else "")
-                            for rx, s in desenler[no]) or "yok"
-        satirlar.append([onekler[no], f"`{k}`", esleme, say["goruntu"], say["kutu"], silinen,
-                         say["bozuk"], say["disarida"], say["etiketsiz"], say["kopya_atilan"],
-                         desen, grupsuz[no]])
-    md.append(_md_tablo(["önek", "yol", "sınıf eşlemesi", "kopyalanan görüntü", "drone kutusu",
-                         "silinen kutu (diğer sınıf)", "bozuk satır", "0-1 dışı",
-                         "etiketsiz görüntü", "kopya diye atılan", "video desenleri",
+        desen = "<br>".join(repr(ds) for ds in desenler[no]) or "yok"
+        satirlar.append([onekler[no], f"`{k}`", esleme, say["kaynakta"], say["goruntu"],
+                         say["kutu"], silinen, say["bozuk"], say["disarida"], say["etiketsiz"],
+                         say["gruplanamayan_atilan"], say["ust_sinir_atilan"],
+                         say["kopya_atilan"], say["arka_plan_atilan"], desen, grupsuz[no]])
+    md.append(_md_tablo(["önek", "yol", "sınıf eşlemesi", "kaynaktaki görüntü",
+                         "kopyalanan görüntü", "drone kutusu", "silinen kutu (diğer sınıf)",
+                         "bozuk satır", "0-1 dışı", "etiketsiz görüntü",
+                         "gruplanamayan (atılan)", "üst sınırla atılan", "kopya diye atılan",
+                         "arka plan kırpmada atılan", "video desenleri (@üst sınır, #etiket)",
                          "gruplanamayanlar"], satirlar) + "\n")
 
-    md.append("## Video → split\n")
+    md.append("## Video / sekans → split\n")
     if video_split:
-        satirlar = [[v, video_split[v], videolar[v],
-                     ", ".join(f"{s}:{n}" for s, n in sorted(video_kaynak_split[v].items()))]
-                    for v in sorted(videolar, key=lambda v: (-videolar[v], v))]
-        md.append(_md_tablo(["video", "yeni split", "kare", "kaynaktaki eski dağılım"],
-                            satirlar) + "\n")
+        def grup_satiri(v):
+            gb, gs = grup_bilgi[v], grup_say[v]
+            return [v, gb["etiket"] or "", video_split[v], gs["yazilan"], gb["kaynakta"],
+                    gb["ust"] or "∞", gb["kaynakta"] - gb["secilen"], gs["kopya_atilan"],
+                    ", ".join(f"{s}:{n}" for s, n in sorted(video_kaynak_split[v].items()))]
+        basliklar = ["video", "etiket", "yeni split", "çıktıdaki kare", "kaynaktaki kare",
+                     "üst sınır", "üst sınırla atılan", "kopya diye atılan",
+                     "seçilenlerin kaynaktaki split'i"]
+        sirali = sorted(videolar, key=lambda v: (-videolar[v], v))
+        etiketsiz_g = [v for v in sirali if not grup_bilgi[v]["etiket"]]
+        if etiketsiz_g:
+            md.append(_md_tablo(basliklar, [grup_satiri(v) for v in etiketsiz_g]) + "\n")
+        for et in etiketler:
+            gruplar = [v for v in sirali if grup_bilgi[v]["etiket"] == et]
+            md.append(f"### Etiket `{et}`: {len(gruplar)} sekans (özet)\n")
+            ozet = []
+            for s in splitler:
+                gs_ = [v for v in gruplar if video_split[v] == s]
+                ozet.append([s, len(gs_), sum(grup_say[v]["yazilan"] for v in gs_),
+                             sum(grup_bilgi[v]["kaynakta"] for v in gs_)])
+            ozet.append(["TOPLAM", len(gruplar), sum(r[2] for r in ozet),
+                         sum(r[3] for r in ozet)])
+            md.append(_md_tablo(["split", "sekans", "çıktıdaki kare", "kaynaktaki kare"],
+                                ozet) + "\n")
+            md.append(f"<details><summary>{et}: tüm sekanslar</summary>\n")
+            md.append(_md_tablo(basliklar, [grup_satiri(v) for v in gruplar]) + "\n")
+            md.append("</details>\n")
         vtop = sum(videolar.values())
         vsplit = Counter()
         for v, s in video_split.items():
             vsplit[s] += videolar[v]
-        md.append("Video kareleri oranı (hedef → gerçekleşen): " + ", ".join(
-            f"{s} {o:.2f} → {vsplit[s] / vtop:.3f} ({vsplit[s]} kare)"
-            for s, o in zip(splitler, oran)) + "\n")
+        md.append("Video kareleri oranı (üst sınır sonrası, kopya ayıklama öncesi; hedef → "
+                  "gerçekleşen): " + ", ".join(
+                      f"{s} {o:.2f} → {vsplit[s] / vtop:.3f} ({vsplit[s]} kare)"
+                      for s, o in zip(splitler, oran)) + "\n")
+        md.append("Bölme katmanlıdır: her (kaynak, etiket) katmanı kendi içinde ayrı bölündü.\n")
+        for (no, et) in sorted(katmanlar):
+            ks = Counter()
+            for v, n in katmanlar[(no, et)].items():
+                ks[video_split[v]] += n
+            kt = sum(ks.values())
+            md.append(f"- {onekler[no]}{' #' + et if et else ''}: {len(katmanlar[(no, et)])} grup, "
+                      + ", ".join(f"{s} {ks[s]} ({ks[s] / kt:.3f})" for s in splitler))
+        md.append("")
     else:
         md.append("Video karesi bulunamadı (desen hiçbir dosyayla eşleşmedi).\n")
 
     md.append("## Split toplamları\n")
     gtop = sum(s["goruntu"] for s in split_say.values()) or 1
-    satirlar = [[s, c["goruntu"], f"{c['goruntu'] / gtop:.3f}", c["kutu"], c["arka_plan"],
-                 c["video_karesi"], c["video_disi"]] for s, c in split_say.items()]
-    satirlar.append(["TOPLAM", gtop, "1.000", sum(c["kutu"] for c in split_say.values()),
-                     sum(c["arka_plan"] for c in split_say.values()),
-                     sum(c["video_karesi"] for c in split_say.values()),
-                     sum(c["video_disi"] for c in split_say.values())])
-    md.append(_md_tablo(["split", "görüntü", "oran", "kutu", "arka plan (boş etiket)",
-                         "video karesi", "video dışı"], satirlar) + "\n")
+
+    def oran_str(pay, payda):
+        return f"{pay / payda:.3f}" if payda else "-"
+    bas = (["split", "görüntü", "oran", "kutu", "arka plan (boş etiket)", "arka plan oranı",
+            "video karesi", "video dışı"] + [f"{o}" for o in onekler]
+           + [x for et in etiketler for x in (f"{et} karesi", f"{et} oranı")])
+    satirlar = []
+    toplam = Counter()
+    for s, c in split_say.items():
+        toplam += c
+        satirlar.append([s, c["goruntu"], oran_str(c["goruntu"], gtop), c["kutu"], c["arka_plan"],
+                         oran_str(c["arka_plan"], c["goruntu"]), c["video_karesi"], c["video_disi"]]
+                        + [c[f"kaynak_{no}"] for no in range(len(kaynaklar))]
+                        + [x for et in etiketler for x in (c[f"etiket_{et}"],
+                                                           oran_str(c[f"etiket_{et}"], c["goruntu"]))])
+    satirlar.append(["TOPLAM", toplam["goruntu"], "1.000", toplam["kutu"], toplam["arka_plan"],
+                     oran_str(toplam["arka_plan"], toplam["goruntu"]), toplam["video_karesi"],
+                     toplam["video_disi"]]
+                    + [toplam[f"kaynak_{no}"] for no in range(len(kaynaklar))]
+                    + [x for et in etiketler for x in (toplam[f"etiket_{et}"],
+                                                       oran_str(toplam[f"etiket_{et}"], toplam["goruntu"]))])
+    md.append(_md_tablo(bas, satirlar) + "\n")
+    for et in etiketler:
+        for no in range(len(kaynaklar)):
+            n_et = kaynak_say[no][f"etiket_{et}"]
+            if n_et:
+                md.append(f"Etiket `{et}`: {onekler[no]} çıktısındaki {kaynak_say[no]['goruntu']} "
+                          f"görüntünün {n_et} tanesi (**{n_et / kaynak_say[no]['goruntu']:.3f}**); "
+                          f"tüm çıktının {oran_str(toplam[f'etiket_{et}'], toplam['goruntu'])}'ü.\n")
 
     md.append("## Split'ler arası kopyalar\n")
-    md.append(f"Video dışı görüntülerde {AHASH_BOYUT}x{AHASH_BOYUT} gri ortalama hash ile Hamming "
-              f"mesafesi <= {kopya_esik} olan split'ler arası kopyalardan train > val > test "
-              f"önceliğiyle yalnızca biri tutuldu (düz renkli görüntüler hariç). "
-              f"Atılan görüntü sayısı: **{len(atilanlar)}**\n")
+    md.append(f"{AHASH_BOYUT}x{AHASH_BOYUT} gri ortalama hash ile Hamming mesafesi <= {kopya_esik} "
+              "olan split'ler arası kopyalardan train > val > test önceliğiyle yalnızca biri tutuldu "
+              "(düz renkli görüntüler hariç). Karşılaştırılan çiftler: aynı kaynağın iki video "
+              "karesi DIŞINDAKİ tüm çiftler (kaynaklar arası çiftler video kareleri dahil). "
+              f"Atılan görüntü sayısı: **{len(atilanlar)}** (video karesi: "
+              f"{sum(1 for r, _ in atilanlar if r['grup'])}; kaynaklar arası: "
+              f"{sum(1 for r, t in atilanlar if r['no'] != t['no'])})\n")
     if atilanlar:
         md.append(_md_tablo(["atılan (kaynak split → hedef)", "tutulan (hedef split)"], [
             [f"`{r['ad']}` ({r['split']} → {r['hedef']})", f"`{t['ad']}` ({t['hedef']})"]
@@ -740,9 +950,27 @@ def birlestir(kaynaklar, cikti: Path, oran, tohum: int, video_desen, gruplanamay
               f"bulunduğu grup sayısı: **{len(capraz_md5)}**\n")
     for grup in capraz_md5[:ORNEK_GOSTER]:
         md.append("- " + " = ".join(f"{sp}/{ad}" for sp, ad in grup))
+
+    md.append("## Arka plan üst sınırı (yalnızca train)\n")
+    if arka_plan_ust is None:
+        md.append("Uygulanmadı (--arka-plan-ust verilmedi).\n")
+    else:
+        md.append(f"Sınır: train'de arka plan oranı <= {arka_plan_ust:.2f}. Bölme ve kopya "
+                  "ayıklamadan SONRA, yalnızca train'deki video DIŞI arka plan görüntülerinden "
+                  f"tohum {tohum} ile rastgele seçilerek atıldı (video karelerine ve split'ler "
+                  "arası kopya bileşeninde tutulan görüntülere dokunulmadı; val/test'e "
+                  f"dokunulmadı). Atılan: **{len(arka_plan_atilan)}**\n")
+        if arka_plan_uyari:
+            md.append(f"**{arka_plan_uyari}**\n")
+        if arka_plan_atilan:
+            md.append("<details><summary>Atılan arka plan dosyaları</summary>\n")
+            md.extend(f"- `{r['img'].relative_to(kaynaklar[r['no']].parent)}`"
+                      for r in arka_plan_atilan)
+            md.append("\n</details>\n")
     metin = "\n".join(md) + "\n"
     (cikti / RAPOR_ADI).write_text(metin)
-    print("\n" + metin)
+    print("\n" + re.sub(r"<details>.*?</details>\n", "(ayrıntılı liste raporda)\n", metin,
+                        flags=re.S))
     print(f"Rapor yazıldı: {cikti / RAPOR_ADI}")
     return cikti
 
@@ -768,19 +996,25 @@ def main():
     b.add_argument("--tohum", type=int, default=VARSAYILAN_TOHUM,
                    help=f"Eşit boyutlu videoların sırası için tohum (varsayılan: {VARSAYILAN_TOHUM})")
     b.add_argument("--video-desen", action="append",
-                   help="Video karesi regex'i, tekrarlanabilir: [ONEK=]REGEX[->SABIT_AD]. "
-                        "1. yakalama grubu video adıdır; '->SABIT_AD' tüm eşleşmeleri tek gruba "
-                        "koyar. ONEK (kaynak klasör adı) verilmezse önekli deseni olmayan tüm "
+                   help="Video karesi regex'i (tam dosya adında aranır), tekrarlanabilir: "
+                        "[ONEK=]REGEX[->SABIT_AD][@UST][#ETIKET]. 1. yakalama grubu video adıdır; "
+                        "'->SABIT_AD' grup adını verir (\\1 gibi geri başvuru kullanılabilir); "
+                        "'@UST' grup başına en fazla UST kare (eşit aralıklı seçim); '#ETIKET' "
+                        "raporda oranı yazılacak etiket. ONEK (kaynak klasör adı) verilmezse önekli deseni olmayan tüm "
                         "kaynaklara uygulanır; 'yok' = gruplama yok. Varsayılan: "
                         + "; ".join(r + (f"->{a}" if a else "") for r, a in VARSAYILAN_VIDEO_DESENLERI))
     b.add_argument("--gruplanamayan", action="append",
-                   help="Desene uymayan görüntüler: [ONEK=]{orijinal,train,val,test} "
-                        "(varsayılan: orijinal = kaynaktaki split'inde kalır)")
+                   help="Desene uymayan görüntüler: [ONEK=]{orijinal,train,val,test,at} "
+                        "(varsayılan: orijinal = kaynaktaki split'inde kalır; at = hiç alınmaz)")
     b.add_argument("--drone-sinif", action="append",
                    help="Drone (0) sayılacak ek sınıf adı (tekrarlanabilir), ör. mavic")
     b.add_argument("--kopya-esik", type=int, default=VARSAYILAN_KOPYA_ESIK,
                    help="Split'ler arası kopya sayılacak en büyük ortalama-hash Hamming mesafesi "
                         f"(varsayılan: {VARSAYILAN_KOPYA_ESIK} = birebir aynı hash)")
+    b.add_argument("--arka-plan-ust", type=float,
+                   help="train'de arka plan (boş etiket) oranı üst sınırı, ör. 0.30. Bölme ve kopya "
+                        "ayıklamadan sonra, sınır aşılıyorsa train'deki video DIŞI arka planlardan "
+                        "tohumla rastgele atar. val/test'e dokunulmaz. (varsayılan: sınır yok)")
     b.add_argument("--uzerine-yaz", action="store_true",
                    help="Çıktı klasörü bu script'in önceki çıktısıysa silip yeniden üret")
     args = ap.parse_args()
@@ -792,13 +1026,13 @@ def main():
             sys.exit("HATA: --birlestir zaten tek sınıf üretir; --tek-sinif/--onayla ile kullanılmaz.")
         cikti = birlestir(args.kaynak, args.cikti, args.oran, args.tohum, args.video_desen,
                           args.gruplanamayan, args.drone_sinif, args.uzerine_yaz,
-                          args.kopya_esik)
+                          args.kopya_esik, args.arka_plan_ust)
         print("\n\n########## Çıktı üzerinde otomatik doğrulama ##########")
         rapor_bas(cikti, splitleri_tara(cikti))
         return
     if any([args.kaynak, args.cikti, args.video_desen, args.gruplanamayan, args.drone_sinif,
-            args.uzerine_yaz]):
-        sys.exit("HATA: --kaynak/--cikti/--video-desen/--gruplanamayan/--drone-sinif/--uzerine-yaz sadece "
+            args.uzerine_yaz, args.arka_plan_ust is not None]):
+        sys.exit("HATA: --kaynak/--cikti/--video-desen/--gruplanamayan/--drone-sinif/--uzerine-yaz/--arka-plan-ust sadece "
                  "--birlestir ile kullanılır.")
 
     dataset = args.dataset
