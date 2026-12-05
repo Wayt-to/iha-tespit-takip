@@ -53,5 +53,6 @@
 - [K1-21] N. Wojke, A. Bewley, and D. Paulus, "Simple online and realtime tracking with a deep association metric," in *Proc. IEEE Int. Conf. Image Process. (ICIP)*, 2017, pp. 3645–3649, doi: 10.1109/ICIP.2017.8296962.
 - [K1-22] Y. Zhang, P. Sun, Y. Jiang, D. Yu, F. Weng, Z. Yuan, P. Luo, W. Liu, and X. Wang, "ByteTrack: Multi-object tracking by associating every detection box," in *Computer Vision – ECCV 2022*, Lecture Notes in Computer Science, vol. 13682. Cham, Switzerland: Springer, 2022, pp. 1–21, doi: 10.1007/978-3-031-20047-2_1.
 - [K1-23] N. Aharon, R. Orfaig, and B.-Z. Bobrovsky, "BoT-SORT: Robust associations multi-pedestrian tracking," 2022, *arXiv:2206.14651*.
-- [K1-24] drone-detection-project, "drone-vs-bird-detection," Roboflow Universe, dataset, ver. 3. [Online]. Available: https://universe.roboflow.com/drone-detection-project/drone-vs-bird-detection (accessed Dec. 5, 2026). [LİSANS DOĞRULANACAK: CC BY 4.0]
+- [K1-24] Drone Detection Project, "Drone vs Bird Detection Dataset," Roboflow Universe, Roboflow, ver. 3, 2024. [Online]. Available: https://universe.roboflow.com/drone-detection-project/drone-vs-bird-detection (accessed Dec. 5, 2026).
 - [K1-25] S. Kapoor and A. Narayanan, "Leakage and the reproducibility crisis in machine-learning-based science," *Patterns*, vol. 4, no. 9, Art. no. 100804, Sep. 2023, doi: 10.1016/j.patter.2023.100804.
+- [K1-26] antiuav-hab1g, "uav_tv Dataset," Roboflow Universe, Roboflow, ver. 10, 2025. [Online]. Available: https://universe.roboflow.com/antiuav-hab1g/uav_tv (accessed Dec. 5, 2026).
