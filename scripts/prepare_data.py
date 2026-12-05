@@ -35,9 +35,21 @@ Ne yapar:
     * --hud-temizle [ONEK=]evet: bölmeden SONRA kare başına ekran düzeni sınıflandırılır
       (A = Anti-UAV nişangâhı, B = cihaz HUD'u; kenar şablon skoru > 0.4). Maske HUD_* sabit
       geometrisinden üretilir (yazı dikdörtgenleri ×1.3; B'nin kırmızı artısı kare başına
-      inceltilir); drone kutusu + 4 px hariç inpaint edilir (--hud-inpaint telea|ns).
+      inceltilir); drone kutusu + 4 px hariç inpaint edilir (--hud-inpaint ns|telea; varsayılan
+      ns: ortalama görüntü testinde TELEA HUD olmayan bölgede de parlaklık sapması üretiyor).
       --hud-kesisen at: kutusu (pay dahil) HUD maskesiyle kesişen kareler atılır.
     * --renk-dengele [ONEK=]gri-dunya: gri dünya beyaz dengesi YALNIZCA B düzeni karelerine.
+    * --iz-notrle ONEK: B düzeni dolgu izi (yazı bantları ×1.3 + kayıt dairesi + kare başına
+      inceltilmiş kırmızı artı; yani B karelerine uygulanan maskenin tamamı) ONEK kaynağının
+      karelerinin bir alt kümesine de aynı yöntemle (--hud-inpaint) uygulanır; böylece iz drone
+      varlığıyla ilişkisiz olur. EN SON adımdır (arka plan kırpmasından sonra, nihai küme üzerinde).
+      Her hedef kareye tohumla bir B "verici" karesinin maskesi atanır; maske uzun kenar oranıyla
+      (s = max(W,H)/max(Wb,Hb)) ölçeklenip görüntü MERKEZİNE yerleştirilir (letterbox'lı ağ
+      girdisinde B'dekiyle aynı yer ve boyut). Ham etiketteki TÜM kutular (drone + diğer sınıflar,
+      ör. kuş) + 4 px korunur; maskenin < IZ_UYGULANMA_MIN'i doldurulabilen kareler aday olmaz.
+      Split başına seçim çözümle: iz taşıyan (B + seçilen) ve taşımayan karelerin drone oranları
+      eşit, seçilenlerin drone oranı ONEK kaynağının o split'teki oranına eşit; video/video dışı
+      orantılı. Gerçekleşen fark --iz-fark-esik'i (varsayılan 0.05) aşarsa raporda KALDI yazar.
     * İşlenen kareler JPEG (kalite JPEG_KALITE) yazılır, diğerleri byte-byte kopyalanır; kopya
       ayıklama işlenmiş kareden hash'lenir. Sonda işlenmiş kareler çıktıdan yeniden okunup
       doğrulanır (şablon skoru, mor ölçütü, kenar frekansı haritası; raporda).
@@ -55,11 +67,11 @@ Not: data/data.yaml bu script tarafından ÜRETİLMEZ (scripts/download_data.py 
         [--oran 0.7 0.2 0.1] [--tohum 42] [--video-desen [ONEK=]REGEX[->AD][@UST][#ETIKET] ...] \
         [--gruplanamayan [ONEK=]{orijinal,train,val,test,at}] [--drone-sinif AD ...] \
         [--kopya-esik 0] [--arka-plan-ust 0.30] [--hud-temizle [ONEK=]{yok,evet}]
-        [--hud-kesisen {koru,at}] [--hud-inpaint {telea,ns}] [--renk-dengele [ONEK=]{yok,gri-dunya}]
-        [--uzerine-yaz]
+        [--hud-kesisen {koru,at}] [--hud-inpaint {ns,telea}] [--renk-dengele [ONEK=]{yok,gri-dunya}]
+        [--iz-notrle ONEK] [--iz-fark-esik 0.05] [--uzerine-yaz]
     NİHAİ KOMUT (v3 + UAV_tv; Anti-UAV sekansı başına 8 kare ve 'antiuav' etiketi, UAV_WImage en
-    fazla 600 kare, gruplanamayan UAV_tv kareleri atılır; UAV_tv'de HUD temizliği, HUD'a değen
-    kutulu kareler atılır, B düzenine gri dünya):
+    fazla 600 kare, gruplanamayan UAV_tv kareleri atılır; UAV_tv'de HUD temizliği (NS), HUD'a değen
+    kutulu kareler atılır, B düzenine gri dünya; B dolgu izi v3 karelerinin bir alt kümesine):
         python scripts/prepare_data.py --birlestir --kaynak ../datasets/raw/drone-vs-bird-v3 \
             --kaynak ../datasets/aday/uav_tv \
             --video-desen 'uav_tv=^(\d{8}_\d{6}_\d+_\d+)_visibleI\d+_jpg\.rf\.@8#antiuav' \
@@ -68,7 +80,8 @@ Not: data/data.yaml bu script tarafından ÜRETİLMEZ (scripts/download_data.py 
             --video-desen 'uav_tv=^UAV_WImage_->UAV_WImage@600' \
             --gruplanamayan uav_tv=at --kopya-esik 3 --arka-plan-ust 0.30 \
             --hud-temizle uav_tv=evet --hud-kesisen at --hud-inpaint ns \
-            --renk-dengele uav_tv=gri-dunya --cikti ../datasets/drone
+            --renk-dengele uav_tv=gri-dunya --iz-notrle drone-vs-bird-v3 --iz-fark-esik 0.05 \
+            --cikti ../datasets/drone
     (ONEK = kaynak klasör adı; harf/rakam dışı karakterler '-' yapılır, iki yazım da kabul
     edilir: uav_tv = uav-tv. Önekli desen verilen kaynakta varsayılan desenler kullanılmaz;
     önek verilmeyen kaynak varsayılanı alır.)
@@ -155,7 +168,8 @@ HUD_YAZI_BUYUTME = 1.3       # yazı bandı dikdörtgenleri merkez sabit bu kat 
 HUD_CIZGI_PAY = {"A": 8, "B": 12}
 HUD_KUTU_PAY = 4             # drone kutusunun çevresinde korunan pay (görüntü pikseli)
 HUD_INPAINT_YARICAP = 5      # cv2.inpaint(..., <yöntem>, 5)
-HUD_INPAINT_YONTEMLERI = ("telea", "ns")   # --hud-inpaint; ns = cv2.INPAINT_NS
+HUD_INPAINT_YONTEMLERI = ("ns", "telea")   # --hud-inpaint; ns = cv2.INPAINT_NS (varsayılan)
+VARSAYILAN_HUD_INPAINT = "ns"
 HUD_ESIK = 0.4               # kenar şablon skoru ayrım eşiği
 HUD_KENAR_BOYUT = (480, 270)  # şablon skoru bu boyutta (INTER_AREA) Sobel |g| > HUD_KENAR_ESIK
 HUD_KENAR_ESIK = 60
@@ -165,6 +179,10 @@ MOR_ESIK = 20                # kare ortalamasında (R+B)/2 - G > 20 -> mor
 JPEG_KALITE = 97             # işlenen karelerin kayıt kalitesi
 HUD_GECICI = ".hud_isleme"   # çıktı içinde geçici klasör (sonunda silinir)
 HUD_SECENEKLERI = ("yok", "evet")
+# --- İz-nötrleme (--iz-notrle) ---
+IZ_UYGULANMA_MIN = 0.5       # maskenin en az bu oranı (korunan kutular dışında) doldurulabilmeli
+VARSAYILAN_IZ_FARK_ESIK = 0.05
+IZ_MASKE_ESIK = 0.5          # verici maskesi INTER_AREA ile küçültülür; kaplama >= bu -> maske
 RENK_SECENEKLERI = ("yok", "gri-dunya")
 
 
@@ -764,33 +782,59 @@ def _kutu_pikselleri(satirlar, W: int, H: int, pay: int):
     return out
 
 
-def _b_inceltilmis_maske(im, W: int, H: int):
-    """B düzeni maskesi: yazı dikdörtgenleri (×HUD_YAZI_BUYUTME, daire dahil) + kırmızı artı için
-    kare başına kırmızı piksel tespitiyle inceltilmiş maske (bkz. HUD_B_KIRMIZI_ESIK)."""
+def _b_yazi_maskesi(W: int, H: int):
+    """B düzeni yazı bantları + kayıt dairesi maskesi (×HUD_YAZI_BUYUTME), önbellekli."""
+    anahtar = ("B_yazi", W, H)
+    if anahtar not in _MASKE_ONBELLEK:
+        _MASKE_ONBELLEK[anahtar] = _dikdortgen_maske([], HUD_B_YAZI, W, H, 0, HUD_YAZI_BUYUTME)
+    return _MASKE_ONBELLEK[anahtar]
+
+
+def _b_arti_maskesi(im, W: int, H: int):
+    """B düzeni kırmızı artı (+ iç kare) maskesi: zarf içinde kare başına kırmızı piksel tespitiyle
+    inceltilmiş (bkz. HUD_B_KIRMIZI_ESIK); kırmızı azsa zarfın tamamı."""
     import cv2
     import numpy as np
-    yazi = _dikdortgen_maske([], HUD_B_YAZI, W, H, 0, HUD_YAZI_BUYUTME)
     pay = max(1, round(HUD_CIZGI_PAY["B"] * W / HUD_REF[0]))
     cekirdek = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * pay + 1, 2 * pay + 1))
     i = im.astype(np.int16)
     kirmizi = (i[..., 2] - np.maximum(i[..., 1], i[..., 0])) > HUD_B_KIRMIZI_ESIK
     zarf = _dikdortgen_maske(HUD_B_CIZGI, [], W, H, HUD_CIZGI_PAY["B"]) > 0
     k = (kirmizi & zarf).astype(np.uint8)
-    return yazi | (cv2.dilate(k, cekirdek) if k.sum() >= HUD_B_KIRMIZI_MIN_PX else zarf.astype(np.uint8))
+    return cv2.dilate(k, cekirdek) if k.sum() >= HUD_B_KIRMIZI_MIN_PX else zarf.astype(np.uint8)
+
+
+def _b_inceltilmis_maske(im, W: int, H: int):
+    """B düzeni maskesi: yazı dikdörtgenleri (×HUD_YAZI_BUYUTME, daire dahil) + inceltilmiş artı."""
+    return _b_yazi_maskesi(W, H) | _b_arti_maskesi(im, W, H)
+
+
+def _arti_kirpimi(arti, W: int, H: int):
+    """Artı maskesini, iz-nötrlemede verici olarak kullanılmak üzere küçük bir kırpıma çevirir:
+    (W, H, x0, y0, h, w, packbits)."""
+    import numpy as np
+    ys, xs = np.nonzero(arti)
+    if not len(ys):
+        return (W, H, 0, 0, 0, 0, b"")
+    y0, y1, x0, x1 = int(ys.min()), int(ys.max()) + 1, int(xs.min()), int(xs.max()) + 1
+    return (W, H, x0, y0, y1 - y0, x1 - x0, np.packbits(arti[y0:y1, x0:x1] > 0).tobytes())
 
 
 def _hud_isle_kare(is_):
     """Tek kareyi işler: HUD inpaint (kutular+pay korunur) ve/veya gri dünya. JPEG yazar.
-    Dönüş: işlenmiş karenin (R, G, B) ortalaması."""
+    Dönüş: işlenmiş karenin (R, G, B) ortalaması + B düzeninde artı maskesi kırpımı (yoksa None)."""
     import cv2
     import numpy as np
     kaynak, hedef, duzen, temizle, dengele, satirlar, yontem = is_
     im = cv2.imread(kaynak, cv2.IMREAD_COLOR)
     H, W = im.shape[:2]
+    kirpim = None
     if temizle:
         m = hud_maskesi(duzen, W, H).copy()
         if duzen == "B":
-            m = _b_inceltilmis_maske(im, W, H)
+            arti = _b_arti_maskesi(im, W, H)
+            kirpim = _arti_kirpimi(arti, W, H)
+            m = _b_yazi_maskesi(W, H) | arti
         for x0, y0, x1, y1 in _kutu_pikselleri(satirlar, W, H, HUD_KUTU_PAY):
             m[y0:y1, x0:x1] = 0
         if m.any():
@@ -803,7 +847,7 @@ def _hud_isle_kare(is_):
     if not cv2.imwrite(hedef, im, [cv2.IMWRITE_JPEG_QUALITY, JPEG_KALITE]):
         raise RuntimeError(f"Yazılamadı: {hedef}")
     b, g, r = im.reshape(-1, 3).astype(np.float64).mean(0)
-    return r, g, b
+    return r, g, b, kirpim
 
 
 def _paralel(f, ogeler):
@@ -821,7 +865,7 @@ def _yuzdelik(degerler, q):
 
 
 def hud_siniflandir_ve_isle(kayitlar, hud_sec, renk_sec, kesisen: str, gecici: Path,
-                            yontem: str = "telea") -> dict:
+                            yontem: str = VARSAYILAN_HUD_INPAINT) -> dict:
     """Seçili kaynakların (bölmeden SONRA kalan) karelerini düzen A/B/yok diye sınıflandırır,
     HUD'u temizler / renk dengeler, işlenen kareyi `gecici` altına yazar (r['islenmis']).
     kesisen == 'at' ise drone kutusu (pay dahil) HUD maskesiyle kesişen kareler atılır."""
@@ -874,8 +918,9 @@ def hud_siniflandir_ve_isle(kayitlar, hud_sec, renk_sec, kesisen: str, gecici: P
     print(f"HUD/renk: düzen A {sayac['duzen_A']}, B {sayac['duzen_B']}, yok {sayac['duzen_None']}; "
           f"HUD-kesişen atılan {sum(1 for r in hedefler if r.get('atildi') == 'hud_kesisen')}; "
           f"{len(isler)} kare işleniyor (inpaint/renk)...")
-    for r, rgb in zip([r for r in hedefler if r.get("islenmis")], _paralel(_hud_isle_kare, isler)):
-        r["mor_sonra_islem"] = _mor_olcutu(rgb)
+    for r, sonuc in zip([r for r in hedefler if r.get("islenmis")], _paralel(_hud_isle_kare, isler)):
+        r["mor_sonra_islem"] = _mor_olcutu(sonuc[:3])
+        r["b_arti"] = sonuc[3]
     return {"hedefler": hedefler, "sablon_a": sablon_a, "sablon_b": sablon_b, "yontem": yontem}
 
 
@@ -953,8 +998,9 @@ def hud_rapor(hud: dict, hud_sec, renk_sec, kesisen: str, onekler, splitler) -> 
                                               in zip(onekler, hud_sec, renk_sec)
                                               if hs != "yok" or rs != "yok") + ".\n",
           f"Sıra: grupla → üst sınır → böl → **düzen sınıflandırması + HUD temizliği/atma + renk "
-          f"dengeleme** → kopya ayıklama (hash işlenmiş kareden) → arka plan üst sınırı → yaz → "
-          f"doğrula. Kaynaklar salt okunur; işlem yalnızca çıktıya yazılan kopyada.\n",
+          f"dengeleme** → kopya ayıklama (hash işlenmiş kareden) → arka plan üst sınırı → "
+          f"iz-nötrleme (verildiyse) → yaz → doğrula. Kaynaklar salt okunur; işlem yalnızca çıktıya "
+          f"yazılan kopyada.\n",
           f"- Düzen sınıflandırması (kare başına): {HUD_KENAR_BOYUT[0]}x{HUD_KENAR_BOYUT[1]} "
           f"Sobel kenar haritasında şablon skoru = şablondaki kenar oranı − çevre halkasındaki kenar "
           f"oranı; skor > {HUD_ESIK} → düzen (A önceliği eşitlikte). A şablonu `HUD_A_CIZGI` "
@@ -997,10 +1043,262 @@ def hud_rapor(hud: dict, hud_sec, renk_sec, kesisen: str, onekler, splitler) -> 
     return md
 
 
+# ----- İz-nötrleme (--iz-notrle) -----
+
+def _ham_kutu_satirlari(etiket: Path) -> list:
+    """Ham etiketteki TÜM sınıfların geçerli kutuları ('0 x y w h' biçiminde; koruma için)."""
+    out = []
+    if not etiket.exists():
+        return out
+    for satir in etiket.read_text(errors="replace").splitlines():
+        if not satir.strip():
+            continue
+        tur, _, xywh = _satiri_coz(satir)
+        if tur != "bozuk" and _koordinat_gecerli(xywh):
+            out.append("0 " + " ".join(f"{v:.6f}" for v in xywh))
+    return out
+
+
+def iz_maskesi(verici, W: int, H: int):
+    """Verici B karesinin maskesini (yazı bantları ×1.3 + kayıt dairesi + o karenin inceltilmiş
+    artısı) WxH hedef kareye taşır. Ölçek s = max(W,H)/max(Wb,Hb) (uzun kenar oranı = letterbox'lı
+    ağ girdisinde aynı boyut); maske görüntü merkezine yerleştirilir, taşan kısım kırpılır.
+    Küçültme INTER_AREA, kaplama >= IZ_MASKE_ESIK olan piksel maske."""
+    import cv2
+    import numpy as np
+    Wb, Hb, x0, y0, h, w, bitler = verici
+    tam = _b_yazi_maskesi(Wb, Hb).copy()
+    if h and w:
+        tam[y0:y0 + h, x0:x0 + w] |= np.unpackbits(np.frombuffer(bitler, np.uint8))[:h * w].reshape(h, w)
+    s = max(W, H) / max(Wb, Hb)
+    Wc, Hc = max(1, round(Wb * s)), max(1, round(Hb * s))
+    k = (cv2.resize(tam.astype(np.float32), (Wc, Hc), interpolation=cv2.INTER_AREA)
+         >= IZ_MASKE_ESIK).astype(np.uint8)
+    m = np.zeros((H, W), np.uint8)
+    ox, oy = (W - Wc) // 2, (H - Hc) // 2
+    hx0, hy0, kx0, ky0 = max(0, ox), max(0, oy), max(0, -ox), max(0, -oy)
+    gw, gh = min(W - hx0, Wc - kx0), min(H - hy0, Hc - ky0)
+    m[hy0:hy0 + gh, hx0:hx0 + gw] = k[ky0:ky0 + gh, kx0:kx0 + gw]
+    return m
+
+
+def _iz_maske_ve_koruma(verici, korunan, W: int, H: int):
+    """(maske, korunan kutular çıkarılmış maske)."""
+    m = iz_maskesi(verici, W, H)
+    u = m.copy()
+    for x0, y0, x1, y1 in _kutu_pikselleri(korunan, W, H, HUD_KUTU_PAY):
+        u[y0:y1, x0:x1] = 0
+    return m, u
+
+
+def _iz_olc(is_):
+    """(yol, verici, korunan) -> (maske pikseli, doldurulabilir piksel)."""
+    yol, verici, korunan = is_
+    with Image.open(yol) as im:
+        W, H = im.size
+    m, u = _iz_maske_ve_koruma(verici, korunan, W, H)
+    return int(m.sum()), int(u.sum())
+
+
+def _iz_uygula(is_):
+    """Kareye iz maskesini (korunan kutular hariç) inpaint eder, JPEG yazar; doldurulan oran döner."""
+    import cv2
+    kaynak, hedef, verici, korunan, yontem = is_
+    im = cv2.imread(kaynak, cv2.IMREAD_COLOR)
+    H, W = im.shape[:2]
+    m, u = _iz_maske_ve_koruma(verici, korunan, W, H)
+    if u.any():
+        im = cv2.inpaint(im, u, HUD_INPAINT_YARICAP,
+                         cv2.INPAINT_NS if yontem == "ns" else cv2.INPAINT_TELEA)
+    if not cv2.imwrite(hedef, im, [cv2.IMWRITE_JPEG_QUALITY, JPEG_KALITE]):
+        raise RuntimeError(f"Yazılamadı: {hedef}")
+    return int(u.sum()) / max(1, int(m.sum()))
+
+
+def _orantili_sec(havuz: list, n: int, rng) -> list:
+    """havuzdan n kayıt: video karesi / video dışı katmanlarından orantılı (en büyük kalan),
+    her katmanda rng ile rastgele. havuz ad sırasıyla verilmeli."""
+    katmanlar = [[r for r in havuz if r["grup"]], [r for r in havuz if not r["grup"]]]
+    n = max(0, min(n, len(havuz)))
+    if not n:
+        return []
+    kota = [n * len(k) / len(havuz) for k in katmanlar]
+    tam = [math.floor(q) for q in kota]
+    for i in sorted(range(2), key=lambda i: -(kota[i] - tam[i]))[:n - sum(tam)]:
+        tam[i] += 1
+    return [r for k, q in zip(katmanlar, tam) for r in rng.sample(k, q)]
+
+
+def _iz_hedef_sayilari(N, D, nB, dB, nV, dV, Pc, Nc):
+    """Split için seçilecek (pozitif x, arka plan y) v3 karesi sayısı (gerçel, sonra yuvarlanır).
+    Hedef: iz taşıyan (B + seçilen) drone oranı = split'in genel oranı p (o zaman taşımayan grup
+    da p olur). Tek denklem, iki bilinmeyen: ek koşul olarak seçilenlerin drone oranı v3'ün o
+    split'teki oranı q'ya eşit tutulur (iz v3 içinde de drone'la ilişkisiz kalır):
+        T = (dB − p·nB) / (p − q),  x = q·T,  y = (1 − q)·T.
+    Havuz yetmezse sınırda kalınıp denge denklemi diğer bilinmeyen için çözülür."""
+    p = D / N if N else 0.0
+    q = dV / nV if nV else 0.0
+    fazla = dB - p * nB                    # B grubunun p'nin üstündeki pozitif fazlası
+    notlar = []
+    if fazla <= 0 or nB == 0:
+        return 0.0, 0.0, p, q, ["B grubu zaten genel oranda ya da altında; seçim yok"]
+    if p - q > 1e-9:
+        T = fazla / (p - q)
+        x, y = q * T, (1 - q) * T
+    else:
+        x, y = 0.0, fazla / p if p else 0.0
+        notlar.append("v3 oranı q ≥ p; yalnızca arka plan seçildi (x = 0)")
+    if y > Nc:
+        notlar.append(f"arka plan havuzu yetmedi ({y:.1f} > {Nc}); y = {Nc}, x dengeden çözüldü")
+        y = float(Nc)
+        x = max(0.0, (p * (nB + y) - dB) / (1 - p)) if p < 1 else 0.0
+    if x > Pc:
+        notlar.append(f"pozitif havuz yetmedi ({x:.1f} > {Pc}); x = {Pc}, y dengeden çözüldü")
+        x = float(Pc)
+        y = min(float(Nc), max(0.0, (dB + x) / p - nB - x)) if p else 0.0
+    return x, y, p, q, notlar
+
+
+def iz_notrle(kayitlar, iz_no: int, tohum: int, splitler, gecici: Path, yontem: str) -> dict:
+    """Nihai kare kümesi üzerinde: verici ata, uygulanabilirliği ölç, split başına seç, uygula."""
+    donorler = sorted((r for r in kayitlar if not r.get("atildi") and r.get("duzen") == "B"
+                       and r.get("b_arti")), key=lambda r: r["ad"])
+    if not donorler:
+        sys.exit("HATA: --iz-notrle: nihai kümede HUD temizliği uygulanmış B düzeni karesi yok "
+                 "(--hud-temizle ile B kareleri işlenmiş olmalı).")
+    v3 = sorted((r for r in kayitlar if not r.get("atildi") and r["no"] == iz_no),
+                key=lambda r: r["ad"])
+    rng = random.Random(tohum)
+    for r in v3:
+        d = donorler[rng.randrange(len(donorler))]
+        r["iz_verici"], r["iz_verici_ad"] = d["b_arti"], d["ad"]
+        r["iz_korunan"] = _ham_kutu_satirlari(r["img"].parent.parent / "labels" / f"{r['img'].stem}.txt")
+    print(f"\nİz-nötrleme: {len(v3)} aday kare ölçülüyor ({len(donorler)} B vericisi)...")
+    for r, (mp, up) in zip(v3, _paralel(_iz_olc, [(str(r.get("islenmis") or r["img"]), r["iz_verici"],
+                                                  r["iz_korunan"]) for r in v3])):
+        r["iz_maske_px"], r["iz_oran_olc"] = mp, up / max(1, mp)
+        r["iz_uygun"] = r["iz_oran_olc"] >= IZ_UYGULANMA_MIN
+
+    son = [r for r in kayitlar if not r.get("atildi")]
+    tablo = {}
+    secilen_tum = []
+    for s in splitler:
+        rs = [r for r in son if r["hedef"] == s]
+        B = [r for r in rs if r.get("duzen") == "B"]
+        V = [r for r in v3 if r["hedef"] == s]
+        uygun = [r for r in V if r["iz_uygun"]]
+        Pc = [r for r in uygun if r["satirlar"]]
+        Nc = [r for r in uygun if not r["satirlar"]]
+        N, D = len(rs), sum(bool(r["satirlar"]) for r in rs)
+        nB, dB = len(B), sum(bool(r["satirlar"]) for r in B)
+        x, y, p, q, notlar = _iz_hedef_sayilari(N, D, nB, dB, len(V), sum(bool(r["satirlar"]) for r in V),
+                                                len(Pc), len(Nc))
+        xi, yi = min(len(Pc), round(x)), min(len(Nc), round(y))
+        sec = (_orantili_sec(Pc, xi, random.Random(f"iz-{tohum}-{s}-pozitif"))
+               + _orantili_sec(Nc, yi, random.Random(f"iz-{tohum}-{s}-arka")))
+        for r in sec:
+            r["iz"] = True
+        secilen_tum += sec
+        tablo[s] = dict(N=N, D=D, nB=nB, dB=dB, nV=len(V), dV=sum(bool(r["satirlar"]) for r in V),
+                        uygun_degil=[r for r in V if not r["iz_uygun"]], Pc=len(Pc), Nc=len(Nc),
+                        x_hedef=x, y_hedef=y, p=p, q=q, notlar=notlar, x=xi, y=yi,
+                        x_video=sum(bool(r["grup"]) for r in sec if r["satirlar"]),
+                        y_video=sum(bool(r["grup"]) for r in sec if not r["satirlar"]))
+    secilen_tum.sort(key=lambda r: r["ad"])
+    print(f"İz-nötrleme: {len(secilen_tum)} kareye dolgu uygulanıyor ({yontem.upper()})...")
+    gecici.mkdir(parents=True, exist_ok=True)
+    isler = []
+    for r in secilen_tum:
+        hedef = gecici / r["ad"]
+        isler.append((str(r.get("islenmis") or r["img"]), str(hedef), r["iz_verici"], r["iz_korunan"],
+                      yontem))
+        r["islenmis"] = hedef
+        r["islem"] = "+".join(filter(None, [r.get("islem"), "iz-nötrleme"]))
+    for r, oran in zip(secilen_tum, _paralel(_iz_uygula, isler)):
+        r["iz_oran"] = oran
+    # Gerçekleşen oranlar (seçimden sonra, nihai küme)
+    for s, t in tablo.items():
+        rs = [r for r in son if r["hedef"] == s]
+        tas = [r for r in rs if r.get("duzen") == "B" or r.get("iz")]
+        tasimaz = [r for r in rs if not (r.get("duzen") == "B" or r.get("iz"))]
+        t["tas"], t["tasimaz"] = len(tas), len(tasimaz)
+        t["oran_tas"] = sum(bool(r["satirlar"]) for r in tas) / len(tas) if tas else float("nan")
+        t["oran_tasimaz"] = (sum(bool(r["satirlar"]) for r in tasimaz) / len(tasimaz)
+                             if tasimaz else float("nan"))
+        t["fark"] = abs(t["oran_tas"] - t["oran_tasimaz"])
+    return {"tablo": tablo, "secilen": secilen_tum, "v3": v3, "donor_sayisi": len(donorler),
+            "yontem": yontem}
+
+
+def iz_rapor(iz: dict, esik: float, onek: str, kopya_md: list) -> list:
+    tablo = iz["tablo"]
+    md = ["## İz-nötrleme (B dolgu izi)\n",
+          f"Kaynak: `{onek}`. Sıra: … arka plan üst sınırı → **iz-nötrleme (nihai kare kümesi "
+          f"üzerinde)** → yaz → doğrula. Yöntem: `cv2.inpaint(..., INPAINT_{iz['yontem'].upper()}, "
+          f"{HUD_INPAINT_YARICAP})`, JPEG kalitesi {JPEG_KALITE}.\n",
+          f"- Maske: her v3 karesine tohum ile nihai kümedeki {iz['donor_sayisi']} B karesinden biri "
+          f"\"verici\" atanır; maske = vericiye uygulanan B maskesinin tamamı (yazı bantları + kayıt "
+          f"dairesi ×{HUD_YAZI_BUYUTME}, vericinin kare başına inceltilmiş kırmızı artısı / iç karesi). "
+          f"Ölçek s = max(W,H)/max(Wb,Hb) (uzun kenar oranı; letterbox'lı ağ girdisinde B'dekiyle aynı "
+          f"boyut), görüntü merkezine yerleştirilir: x' = (x − Wb/2)·s + W/2, y' = (y − Hb/2)·s + H/2; "
+          f"küçültme INTER_AREA, kaplama ≥ {IZ_MASKE_ESIK} → maske. 1920×1080 → 640×640: s = 1/3, "
+          f"maske 640×360 bandı y = 140…500; 416×416: s = 0,2167, y = 91…325.\n",
+          f"- Koruma: ham etiketteki TÜM kutular (drone + kuş) + {HUD_KUTU_PAY} px doldurulmaz. "
+          f"Maskenin < %{100 * IZ_UYGULANMA_MIN:.0f}'i doldurulabilen kareler aday listesinden "
+          f"çıkarıldı (dolgu yapılmadı).\n",
+          "- Seçim (split başına, çözümle): p = split'in drone oranı, q = v3'ün o split'teki drone "
+          "oranı; iz taşıyan grubun oranı p olsun ve seçilen v3'lerin oranı q olsun: "
+          "T = (dB − p·nB)/(p − q), x = q·T pozitif, y = (1 − q)·T arka plan. Video karesi / "
+          "video dışı orantılı, sabit tohumla rastgele. İz taşıyan = B düzeni kareleri + dolgu "
+          "uygulanan v3; taşımayan = geri kalan her şey.\n"]
+    sat, kabul = [], True
+    for s, t in tablo.items():
+        ok = t["fark"] <= esik + 1e-12
+        kabul &= ok
+        sat.append([s, t["N"], f"{t['p']:.3f}", t["nV"], f"{t['q']:.3f}", f"{t['Pc']} / {t['Nc']}",
+                    len(t["uygun_degil"]), f"{t['x_hedef']:.1f} / {t['y_hedef']:.1f}",
+                    f"{t['nB']} ({t['dB']} drone'lu)", f"{t['x']} (video {t['x_video']})",
+                    f"{t['y']} (video {t['y_video']})", t["tas"], t["tasimaz"],
+                    f"{t['oran_tas']:.3f}", f"{t['oran_tasimaz']:.3f}",
+                    f"{100 * t['fark']:.2f} puan", "GEÇTİ" if ok else "KALDI"])
+    md.append(_md_tablo(["split", "kare", "p (genel drone oranı)", "v3 karesi", "q (v3 drone oranı)",
+                         "uygun havuz pozitif / arka plan", "uygun değil (< %50 uygulanabilir)",
+                         "hedef x / y", "iz: B", "iz: v3-pozitif", "iz: v3-arka plan",
+                         "iz taşıyan toplam", "taşımayan", "drone oranı (taşıyan)",
+                         "drone oranı (taşımayan)", "fark", f"≤ {100 * esik:.0f} puan"], sat) + "\n")
+    for s, t in tablo.items():
+        for n in t["notlar"]:
+            md.append(f"- {s}: {n}")
+    md.append(f"\n**Kabul 7B' (her split'te fark ≤ {100 * esik:.0f} puan): {'GEÇTİ' if kabul else 'KALDI'}**\n")
+    iz["kabul"] = kabul
+    sec = iz["secilen"]
+    if sec:
+        import numpy as np
+        o = np.array([r["iz_oran"] for r in sec])
+        md.append(f"Dolgu uygulanan {len(sec)} v3 karesinde fiilen doldurulan maske oranı: medyan "
+                  f"%{100 * np.median(o):.1f}, min %{100 * o.min():.1f}; kuş kutusu korunan: "
+                  f"{sum(1 for r in sec if len(r['iz_korunan']) > len(r['satirlar']))} kare.\n")
+    ud = sorted((r for t in tablo.values() for r in t["uygun_degil"]), key=lambda r: r["ad"])
+    md.append(f"Aday listesinden çıkarılan (maskenin < %{100 * IZ_UYGULANMA_MIN:.0f}'i doldurulabilir): "
+              f"**{len(ud)}** (pozitif {sum(bool(r['satirlar']) for r in ud)}, arka plan "
+              f"{sum(not r['satirlar'] for r in ud)})\n")
+    if ud:
+        md.append("<details><summary>Uygun olmayan v3 kareleri</summary>\n")
+        md.extend(f"- `{r['ad']}` ({r['hedef']}, %{100 * r['iz_oran_olc']:.1f})" for r in ud)
+        md.append("\n</details>\n")
+    md += kopya_md
+    md.append("<details><summary>Dolgu uygulanan v3 dosyaları (split, drone'lu mu, doldurulan oran, verici)</summary>\n")
+    md.extend(f"- `{r['ad']}` ({r['hedef']}, {'pozitif' if r['satirlar'] else 'arka plan'}, "
+              f"%{100 * r['iz_oran']:.1f}, verici `{r['iz_verici_ad']}`)" for r in sec)
+    md.append("\n</details>\n")
+    return md
+
+
 def birlestir(kaynaklar, cikti: Path, oran, tohum: int, video_desen, gruplanamayan,
               ek_drone_adlari, uzerine_yaz: bool, kopya_esik: int = VARSAYILAN_KOPYA_ESIK,
               arka_plan_ust: float | None = None, hud_temizle=None, hud_kesisen: str = "koru",
-              renk_dengele=None, hud_inpaint: str = "telea") -> Path:
+              renk_dengele=None, hud_inpaint: str = VARSAYILAN_HUD_INPAINT, iz_notrle_onek=None,
+              iz_fark_esik: float = VARSAYILAN_IZ_FARK_ESIK) -> Path:
     splitler = list(CIKTI_SPLIT_KLASORU)          # öncelik sırası: train > val > test
     # ---- 1. Girdi ve güvenlik kontrolleri (dosya sistemine yazmadan önce) ----
     kaynaklar = [Path(k).resolve() for k in kaynaklar]
@@ -1024,6 +1322,15 @@ def birlestir(kaynaklar, cikti: Path, oran, tohum: int, video_desen, gruplanamay
     hud_sec = _kaynak_secenegi(hud_temizle, onekler, HUD_SECENEKLERI, "yok")
     renk_sec = _kaynak_secenegi(renk_dengele, onekler, RENK_SECENEKLERI, "yok")
     hud_aktif = any(h != "yok" for h in hud_sec + renk_sec)
+    iz_no = None
+    if iz_notrle_onek:
+        if _onek_normal(iz_notrle_onek) not in onekler:
+            sys.exit(f"HATA: --iz-notrle '{iz_notrle_onek}': bilinmeyen kaynak öneki. Önekler: {onekler}")
+        if "evet" not in hud_sec:
+            sys.exit("HATA: --iz-notrle için en az bir kaynakta --hud-temizle evet olmalı (B vericileri).")
+        iz_no = onekler.index(_onek_normal(iz_notrle_onek))
+        if hud_sec[iz_no] != "yok" or renk_sec[iz_no] != "yok":
+            sys.exit("HATA: --iz-notrle kaynağına HUD temizliği / renk dengeleme uygulanmamalı.")
 
     if cikti.exists() and (not cikti.is_dir() or any(cikti.iterdir())):
         if not uzerine_yaz:
@@ -1116,6 +1423,7 @@ def birlestir(kaynaklar, cikti: Path, oran, tohum: int, video_desen, gruplanamay
             continue
         h = _ortalama_hash(r.get("islenmis") or r["img"])
         if h is not None and h.strip("0") and h.strip("f"):   # düz renkli görüntüleri atla
+            r["ahash"] = h
             adaylar.append(r)
             hashler.append(h)
 
@@ -1175,6 +1483,25 @@ def birlestir(kaynaklar, cikti: Path, oran, tohum: int, video_desen, gruplanamay
                                       key=lambda r: r["ad"])
             for r in arka_plan_atilan:
                 r["atildi"] = "arka_plan"
+
+    # ---- 2e. İz-nötrleme (EN SON; nihai kare kümesi üzerinde) ----
+    iz, iz_kopya_md = None, []
+    if iz_no is not None:
+        iz = iz_notrle(kayitlar, iz_no, tohum, splitler, cikti / HUD_GECICI, hud_inpaint)
+        # Dolgu yeni bir split'ler arası kopya oluşturdu mu? (dolgulu karelerin hash'i yeniden)
+        son = [r for r in kayitlar if not r.get("atildi") and (r.get("ahash") or r.get("iz"))]
+        for r in son:
+            if r.get("iz"):
+                r["ahash"] = _ortalama_hash(r["islenmis"])
+        son = [r for r in son if r["ahash"]]
+        yeni = [(son[i], son[j], d) for i, j, d in _yakin_ciftler([r["ahash"] for r in son], kopya_esik)
+                if (son[i].get("iz") or son[j].get("iz")) and son[i]["hedef"] != son[j]["hedef"]
+                and gecerli_cift(son[i], son[j])]
+        iz_kopya_md = [f"Dolgu sonrası split'ler arası kopya kontrolü (dolgulu karelerin hash'i "
+                       f"yeniden, Hamming ≤ {kopya_esik}): **{len(yeni)}** çift.\n"]
+        iz_kopya_md += [f"- {d}: `{a['ad']}` ({a['hedef']}) ~ `{b['ad']}` ({b['hedef']})"
+                        for a, b, d in yeni[:ORNEK_GOSTER]]
+        iz["yeni_kopya"] = len(yeni)
 
     # ---- 3. Kopyala + etiketleri yaz ----
     for d in CIKTI_SPLIT_KLASORU.values():
@@ -1331,6 +1658,8 @@ def birlestir(kaynaklar, cikti: Path, oran, tohum: int, video_desen, gruplanamay
 
     if hud:
         md += hud_rapor(hud, hud_sec, renk_sec, hud_kesisen, onekler, splitler) + hud_md
+    if iz:
+        md += iz_rapor(iz, iz_fark_esik, onekler[iz_no], iz_kopya_md)
     md.append("## Split'ler arası kopyalar\n")
     md.append(f"{AHASH_BOYUT}x{AHASH_BOYUT} gri ortalama hash ile Hamming mesafesi <= {kopya_esik} "
               "olan split'ler arası kopyalardan train > val > test önceliğiyle yalnızca biri tutuldu "
@@ -1423,17 +1752,25 @@ def main():
     b.add_argument("--hud-temizle", action="append",
                    help="[ONEK=]{yok,evet}: kare başına ekran düzeni (A = Anti-UAV, B = cihaz HUD'u) "
                         "kenar şablon skoruyla sınıflandırılır, HUD maskesi (HUD_* geometrisi) "
-                        "drone kutusu + 4 px hariç TELEA ile inpaint edilir. Yalnızca çıktıya.")
+                        "drone kutusu + 4 px hariç inpaint edilir (--hud-inpaint). Yalnızca çıktıya.")
     b.add_argument("--hud-kesisen", choices=("koru", "at"), default="koru",
                    help="Drone kutusu (pay dahil) HUD maskesiyle kesişen kareler: 'at' = atılır, "
                         "'koru' = tutulur, kutu inpaint dışında kalır (varsayılan: koru)")
-    b.add_argument("--hud-inpaint", choices=HUD_INPAINT_YONTEMLERI, default="telea",
-                   help="HUD inpaint yöntemi: telea (cv2.INPAINT_TELEA) ya da ns (cv2.INPAINT_NS). "
-                        "Not: ortalama görüntü testinde TELEA HUD olmayan bölgede de ~+1 seviye "
-                        "parlaklık sapması üretir; NS üretmez. (varsayılan: telea)")
+    b.add_argument("--hud-inpaint", choices=HUD_INPAINT_YONTEMLERI, default=VARSAYILAN_HUD_INPAINT,
+                   help="HUD (ve iz-nötrleme) inpaint yöntemi: ns (cv2.INPAINT_NS) ya da telea "
+                        "(cv2.INPAINT_TELEA). Not: ortalama görüntü testinde TELEA HUD olmayan "
+                        "bölgede de ~+1 seviye parlaklık sapması üretir; NS üretmez. "
+                        f"(varsayılan: {VARSAYILAN_HUD_INPAINT})")
     b.add_argument("--renk-dengele", action="append",
                    help="[ONEK=]{yok,gri-dunya}: gri dünya beyaz dengesi YALNIZCA B düzeni "
                         "karelerine (düzen sınıflandırması belirler). Yalnızca çıktıya.")
+    b.add_argument("--iz-notrle", metavar="ONEK",
+                   help="B düzeni dolgu izini (B maskesinin tamamı) bu kaynağın karelerinin bir alt "
+                        "kümesine de uygula; split başına iz taşıyan / taşımayan drone oranları "
+                        "eşitlenir. En son adım (nihai küme). --hud-temizle gerektirir.")
+    b.add_argument("--iz-fark-esik", type=float, default=VARSAYILAN_IZ_FARK_ESIK,
+                   help="İz taşıyan / taşımayan drone oranı farkı kabul eşiği "
+                        f"(varsayılan: {VARSAYILAN_IZ_FARK_ESIK})")
     b.add_argument("--uzerine-yaz", action="store_true",
                    help="Çıktı klasörü bu script'in önceki çıktısıysa silip yeniden üret")
     args = ap.parse_args()
@@ -1446,14 +1783,16 @@ def main():
         cikti = birlestir(args.kaynak, args.cikti, args.oran, args.tohum, args.video_desen,
                           args.gruplanamayan, args.drone_sinif, args.uzerine_yaz,
                           args.kopya_esik, args.arka_plan_ust, args.hud_temizle,
-                          args.hud_kesisen, args.renk_dengele, args.hud_inpaint)
+                          args.hud_kesisen, args.renk_dengele, args.hud_inpaint, args.iz_notrle,
+                          args.iz_fark_esik)
         print("\n\n########## Çıktı üzerinde otomatik doğrulama ##########")
         rapor_bas(cikti, splitleri_tara(cikti))
         return
     if any([args.kaynak, args.cikti, args.video_desen, args.gruplanamayan, args.drone_sinif,
             args.uzerine_yaz, args.arka_plan_ust is not None, args.hud_temizle,
-            args.renk_dengele, args.hud_kesisen != "koru", args.hud_inpaint != "telea"]):
-        sys.exit("HATA: --kaynak/--cikti/--video-desen/--gruplanamayan/--drone-sinif/--uzerine-yaz/--arka-plan-ust/--hud-*/--renk-dengele sadece "
+            args.renk_dengele, args.hud_kesisen != "koru", args.hud_inpaint != VARSAYILAN_HUD_INPAINT,
+            args.iz_notrle, args.iz_fark_esik != VARSAYILAN_IZ_FARK_ESIK]):
+        sys.exit("HATA: --kaynak/--cikti/--video-desen/--gruplanamayan/--drone-sinif/--uzerine-yaz/--arka-plan-ust/--hud-*/--renk-dengele/--iz-* sadece "
                  "--birlestir ile kullanılır.")
 
     dataset = args.dataset
