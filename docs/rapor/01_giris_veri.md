@@ -49,13 +49,76 @@ Güncel çoklu nesne takibi (multi-object tracking, MOT) yöntemlerinin çoğu, 
 
 Literatürdeki İHA tespit çalışmalarının önemli bir kısmı ya çok algılayıcılı pahalı donanımlara ya da yalnızca tek karelik tespite odaklanmaktadır. Bu çalışmada, güncel ve hafif bir tek aşamalı dedektör olan YOLO11n'i herkese açık bir İHA veri setiyle ince ayar yaparak eğitiyor, ByteTrack ile birleştirerek tek bir görünür bölge kamerası videosundan kimlik bilgisi içeren takip çıktısı üretiyor ve bu süreci son kullanıcıya bir web arayüzüyle sunuyoruz. Amacımız yeni bir mimari önermek değil; mevcut ve olgun araçları birleştirerek düşük maliyetli donanımlarda çalışabilen, uçtan uca ve tekrarlanabilir bir İHA tespit ve takip sistemi oluşturmak ve bu sistemin güçlü ve zayıf yönlerini deneysel olarak ortaya koymaktır.
 
-## 3. Veri Seti (~1,5–2 sayfa)
-- **Kaynak:** Roboflow Universe'teki veri setinin adı, linki, lisansı
-- **Tablo:** train / val / test görüntü sayısı ve toplam kutu (bbox) sayısı
-- **Örnek görseller:** etiketli 4–6 görüntüden oluşan bir ızgara (`results/figures/veri_ornekler.png`)
-- **Analiz grafikleri:**
-  - bbox boyut dağılımı (İHA'ların ne kadar küçük olduğunu gösterir)
-  - görüntü başına nesne sayısı
-- **Ön işleme ve veri artırma:** 640px yeniden boyutlandırma; Ultralytics varsayılanları (mosaic, flip, HSV) kısaca
-- **Test videoları:** 2–3 video, kaynak, süre, neden seçildi (kolay/zor)
-- **Sınırlamalar:** veri setinin eksikleri (ör. gece görüntüsü yok, tek tip drone)
+## 3. Veri Seti
+
+### 3.1. Veri Kaynağı ve Sürüm Seçimi
+
+Modelin eğitimi ve değerlendirilmesi için Roboflow Universe platformunda herkese açık olarak yayımlanan, `drone-detection-project` çalışma alanına ait `drone-vs-bird-detection` veri seti kullanılmıştır [K1-24]. Veri seti, adından da anlaşılacağı üzere İHA ve kuş örneklerini birlikte içermekte olup Bölüm 2.4'te değinilen İHA–kuş karışıklığı sorununu doğrudan ele almaya elverişlidir. Veri setinin lisansı platformun arama özetinde CC BY 4.0 olarak görünmektedir; ancak bu bilgi veri setinin kendi sayfasından henüz doğrulanmamıştır [LİSANS DOĞRULANACAK].
+
+Roboflow, aynı veri setinin farklı ön işleme ve veri artırma ayarlarıyla üretilmiş birden fazla sürümünü sunmaktadır. En büyük sürüm olan v5, toplam 16.755 görüntüden (eğitim 13.798, doğrulama 1.975, test 982) oluşmaktadır; ancak bu sürümde eğitim kümesindeki her görüntü için ±15° döndürme, görüntülerin %15'ine gri tonlama ve %0,1 oranında tuz-biber gürültüsü uygulanarak iki ek kopya çevrimdışı olarak üretilmiştir. Ultralytics YOLO, eğitim sırasında her yığında (batch) mozaik, yatay çevirme ve HSV renk uzayı değişimleri gibi çevrimiçi veri artırma işlemlerini zaten uyguladığından, çevrimdışı üretilmiş kopyalar modele yeni bilgi katmaktan çok birbirine çok benzeyen tekrar eden örnekler oluşturmakta ve her dönemin (epoch) süresini gereksiz yere uzatmaktadır. Bu nedenle çalışmada çevrimdışı veri artırma içermeyen **v3** sürümü tercih edilmiştir.
+
+### 3.2. Veri Setinin Özellikleri
+
+İndirilen v3 sürümüne ait temel istatistikler Tablo 3.1'de verilmiştir. Veri seti toplam 9.781 görüntü ve 10.094 sınırlayıcı kutu içermekte olup kutuların 4.975'i `Drones`, 5.119'u `Birds` sınıfına aittir. Görüntüler 416×416 ve 640×640 piksel olmak üzere iki farklı çözünürlüktedir. Etiket dosyaları üzerinde yapılan doğrulamada bozuk satır ya da koordinatı [0, 1] aralığı dışında kalan etiket bulunmamıştır.
+
+**Tablo 3.1.** Roboflow v3 sürümünün (orijinal, dönüştürülmemiş) bölünmelere göre görüntü sayıları.
+
+| Bölünme | Görüntü sayısı | Oran |
+|---|---:|---:|
+| Eğitim (train) | 6.847 | %70,0 |
+| Doğrulama (val) | 1.961 | %20,0 |
+| Test | 973 | %9,9 |
+| **Toplam** | **9.781** | **%100** |
+
+Projenin arayüz sözleşmesi gereği model yalnızca tek bir sınıfı (`drone`, sınıf kimliği `0`) tespit edecektir. Bu doğrultuda `Drones` sınıfı `0` olarak yeniden etiketlenmiş, `Birds` sınıfına ait kutular ise silinmiştir. Kuş içeren görüntüler veri setinden çıkarılmamış, etiketsiz **arka plan görüntüleri** olarak korunmuştur. Bu görüntüler modele "İHA'ya benzeyen ama İHA olmayan" sert negatif (hard negative) örnekler sunarak, kuşların İHA olarak algılanmasından kaynaklanan yanlış pozitifleri azaltmayı amaçlamaktadır. Dönüştürme sonrasındaki nihai bölünme başına görüntü, kutu ve arka plan görüntüsü sayıları Tablo 3.2'de verilmiştir.
+
+**Tablo 3.2.** Tek sınıfa dönüştürülmüş ve video bazında yeniden bölünmüş nihai veri seti.
+
+| Bölünme | Görüntü | `drone` kutusu | Arka plan (etiketsiz) görüntü |
+|---|---:|---:|---:|
+| Eğitim | [SAYI BEKLENİYOR] | [SAYI BEKLENİYOR] | [SAYI BEKLENİYOR] |
+| Doğrulama | [SAYI BEKLENİYOR] | [SAYI BEKLENİYOR] | [SAYI BEKLENİYOR] |
+| Test | [SAYI BEKLENİYOR] | [SAYI BEKLENİYOR] | [SAYI BEKLENİYOR] |
+| **Toplam** | [SAYI BEKLENİYOR] | [SAYI BEKLENİYOR] | [SAYI BEKLENİYOR] |
+
+Veri setinden rastgele seçilmiş, etiketleri çizilmiş örnek görüntüler Şekil 3.1'de gösterilmiştir.
+
+[ŞEKİL BEKLENİYOR: Şekil 3.1 — etiketli 4–6 örnek görüntüden oluşan ızgara, `../../results/figures/veri_ornekler.png`]
+
+### 3.3. Nesne Boyutu Analizi
+
+v3 sürümündeki kutuların medyan genişliği görüntü genişliğinin yaklaşık %80'i, medyan yüksekliği ise görüntü yüksekliğinin yaklaşık %77'sidir. COCO değerlendirme protokolündeki tanıma göre [K1-13] alanı 32×32 pikselden küçük olan "küçük nesne"lerin oranı yalnızca %6,2'dir. Dolayısıyla veri seti ağırlıklı olarak İHA'nın kareyi büyük ölçüde kapladığı yakın çekim görüntülerden oluşmaktadır. Bu durum, Bölüm 1 ve Bölüm 2.3'te vurgulanan ve gerçek gözetim senaryolarında en sık karşılaşılan uzak ve küçük İHA durumunun bu veri setinde yeterince temsil edilmediğini göstermektedir. Bu eksikliği gidermek amacıyla küçük ve uzak İHA'lar içeren ek bir veri setinin eğitim verisine katılması planlanmaktadır: [EK SET BEKLENİYOR]. Kutu boyutlarının dağılımı Şekil 3.2'de, görüntü başına düşen nesne sayısının dağılımı ise Şekil 3.3'te verilmiştir.
+
+[ŞEKİL BEKLENİYOR: Şekil 3.2 — sınırlayıcı kutu genişlik/yükseklik dağılımı, `../../results/figures/veri_*`]
+
+[ŞEKİL BEKLENİYOR: Şekil 3.3 — görüntü başına nesne sayısı histogramı, `../../results/figures/veri_*`]
+
+### 3.4. Veri Sızıntısı Analizi ve Yeniden Bölme
+
+Veri seti incelenirken, görüntülerin bir kısmının videolardan çıkarılmış ardışık kareler olduğu ve dosya adlarının `video<N>_<kare>` biçiminde olduğu görülmüştür. v3 sürümünde altı videodan çıkarılmış kareler, üç bölünmeye birden dağıtılmıştır: bu karelerin 1.503'ü eğitim, 420'si doğrulama ve 200'ü test kümesindedir. Başka bir deyişle doğrulama ve test kümelerinin yaklaşık %21'i, eğitim kümesinde de karesi bulunan videolardan gelmektedir; örneğin `video18` videosunun 612. karesi eğitim, 607. karesi ise doğrulama kümesinde yer almaktadır. Birbirine yalnızca birkaç kare uzaklıktaki görüntüler neredeyse özdeş olduğundan, model doğrulama ve test sırasında aslında "gördüğü" sahneleri değerlendirmekte; bu da genelleme başarımının olduğundan yüksek ölçülmesine yol açmaktadır. Kapoor ve Narayanan [K1-25], eğitim ve test örnekleri arasındaki bu tür bağımsızlık ihlalini ve kümeler arası yinelenen örnekleri, makine öğrenmesi tabanlı çalışmalarda başarımın olduğundan iyi raporlanmasına neden olan başlıca veri sızıntısı (data leakage) türleri arasında saymaktadır. Bunlara ek olarak v3'te, video numarası içermeyen ikinci bir adlandırma kalıbı (`video<kare>`) bulunmaktadır; bu kalıba uyan toplam 129 kare de üç bölünmeye dağılmıştır (eğitim 94, doğrulama 20, test 15). Böylece bölünmeler arasında sızıntı riski taşıyan video karelerinin toplamı 2.123 + 129 = 2.252'ye ulaşmaktadır. Görüntülerin ortalama özet (average hash) değerleri karşılaştırıldığında ise bölünmeler arasında 18 görsel eşleşme bulunmuştur (eğitim–doğrulama 10, eğitim–test 4, doğrulama–test 4). Bu eşleşmelerin 16'sı aynı videonun birbirine komşu kareleridir; yani ayrı bir sorun değil, yukarıda açıklanan video kaynaklı sızıntının bir parçasıdır. Yalnızca 2'si gerçek kopyadır: aynı stok fotoğraf, bir kez eğitim–doğrulama, bir kez de doğrulama–test kümeleri arasında yinelenmektedir.
+
+Bu sorunu gidermek için video kareleri **video bazında** yeniden bölünmektedir; video numarası içermeyen `video<kare>` kalıbındaki 129 kare de tek bir video grubu olarak ele alınmaktadır. Her videonun tüm kareleri yalnızca tek bir bölünmeye atanmakta ve atama, kare sayıları bakımından yaklaşık %70 eğitim, %20 doğrulama ve %10 test hedefini tutturacak şekilde yapılmaktadır. Video kaynaklı olmayan görüntüler ise orijinal bölünmelerinde bırakılmaktadır. Böylece aynı videonun kareleri hem eğitimde hem de değerlendirmede bulunamaz ve raporlanan doğrulama/test başarımı modelin daha önce görmediği sahnelerdeki performansını yansıtır. Orijinal veri seti değiştirilmemekte; tek sınıfa dönüştürülmüş ve yeniden bölünmüş veri seti ayrı bir klasöre yazılmaktadır. Videoların bölünmelere atanmasını gösteren nihai tablo Tablo 3.3'te verilmiştir. Ortalama özet ile bulunan 18 eşleşmeden komşu karelerden oluşan 16'sı bu yeniden bölme ile kendiliğinden giderilmektedir. Geriye kalan 2 gerçek kopya için önerilen çözüm, eğitim kümesindeki örneğin korunması ve doğrulama/test kümelerindeki eşinin çıkarılmasıdır; ancak bu konuda henüz nihai karar verilmemiştir [KARAR BEKLENİYOR].
+
+**Tablo 3.3.** Video karelerinin video bazında bölünmelere atanması.
+
+| Video | Kare sayısı | Atandığı bölünme |
+|---|---:|---|
+| [SAYI BEKLENİYOR] | [SAYI BEKLENİYOR] | [SAYI BEKLENİYOR] |
+
+### 3.5. Ön İşleme ve Veri Artırma
+
+Eğitimde tüm görüntüler, en-boy oranı korunarak ve dolgu (letterbox) uygulanarak 640×640 piksele yeniden boyutlandırılmaktadır. Veri artırma için Ultralytics'in varsayılan çevrimiçi artırma işlemleri (mozaik, yatay çevirme, HSV renk uzayında ton/doygunluk/parlaklık değişimi, ölçekleme ve öteleme) kullanılmakta; Bölüm 3.1'de açıklandığı üzere ayrıca çevrimdışı artırma uygulanmamaktadır. Eğitim ayarlarının ayrıntıları Bölüm 4–5'te verilmiştir.
+
+### 3.6. Test Videoları
+
+Veri setindeki görüntülerden bağımsız olarak, uçtan uca tespit ve takip sisteminin nitel değerlendirmesi için 2–3 kısa test videosu kullanılmaktadır. Bu videolar eğitimde kullanılmamakta, yalnızca test ve demo amacıyla işlenmektedir. Videolar, farklı zorluk düzeylerini temsil edecek biçimde seçilmiştir: açık gökyüzünde tek bir İHA içeren "kolay" senaryo ve küçük/uzak ya da birden fazla İHA içeren "zor" senaryo. Videoların kaynakları, süreleri ve çözünürlükleri Tablo 3.4'te verilmiştir.
+
+**Tablo 3.4.** Test videoları.
+
+| Video | Kaynak | Süre (sn) | Çözünürlük | Senaryo |
+|---|---|---:|---|---|
+| [SAYI BEKLENİYOR] | [SAYI BEKLENİYOR] | [SAYI BEKLENİYOR] | [SAYI BEKLENİYOR] | [SAYI BEKLENİYOR] |
+
+### 3.7. Sınırlılıklar
+
+Kullanılan veri setinin başlıca sınırlılıkları şöyle özetlenebilir: (i) Bölüm 3.3'te gösterildiği gibi görüntülerin büyük çoğunluğu yakın çekimdir ve küçük/uzak İHA'lar yetersiz temsil edilmektedir; (ii) görüntülerin bir kısmı az sayıda videodan çıkarılmış ardışık karelerden oluştuğundan sahne çeşitliliği görüntü sayısının düşündürdüğünden daha düşüktür ve bu durum Bölüm 3.4'te açıklanan veri sızıntısı riskini doğurmaktadır; (iii) negatif örnekler yalnızca kuşlardan oluşmakta, uçak, helikopter gibi diğer dikkat dağıtıcı nesneler bulunmamaktadır. Gece/termal görüntü ve İHA türü çeşitliliğine ilişkin değerlendirme, veri analizi tamamlandığında eklenecektir [SAYI BEKLENİYOR].
