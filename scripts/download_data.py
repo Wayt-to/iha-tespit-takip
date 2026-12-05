@@ -33,7 +33,7 @@ from dotenv import load_dotenv
 # https://universe.roboflow.com/drone-detection-project/drone-vs-bird-detection
 WORKSPACE = "drone-detection-project"
 PROJECT = "drone-vs-bird-detection"
-VERSION = None  # None => projenin en son sürümü kullanılır
+VERSION = 3  # v3: augmentation YOK (v5 train 2 ek augment kopyası içeriyor; YOLO kendi augmentation'ını yapar). None => en son sürüm
 
 EXPORT_FORMAT = "yolov8"
 REPO_ROOT = Path(__file__).resolve().parent.parent
