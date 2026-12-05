@@ -4,7 +4,8 @@ Sahibi : Kişi 1 (Veri) — k1-veri-toplayici
 Ne yapar:
     1. .env dosyasından ROBOFLOW_API_KEY okur (python-dotenv).
     2. Seçilen Roboflow Universe veri setini `yolov8` formatında repo DIŞINA,
-       ../datasets/drone dizinine indirir.
+       HAM olarak ../datasets/raw/<proje>-v<sürüm> dizinine indirir.
+       (../datasets/drone = eğitimde kullanılan BİRLEŞİK set; prepare_data.py --birlestir üretir.)
     3. data/data.yaml dosyasını Ultralytics formatında yazar
        (path: ../datasets/drone, names: {0: drone}).
     4. İndirilen setin kendi sınıf listesini kontrol eder; tek sınıf 'drone'
@@ -18,6 +19,13 @@ Not: Roboflow doğrulama bölümünü "val" değil "valid" klasörüne koyar;
     python scripts/download_data.py
     python scripts/download_data.py --workspace W --project P --version 3
     python scripts/download_data.py --overwrite      # var olan indirmeyi ezer
+
+Nihai seti sıfırdan üretmek (ekipte normalde Drive'dan indirilir):
+    python scripts/download_data.py --location ../datasets/raw/drone-vs-bird-v3   # A: v3
+    # (klasör adları önemli: prepare_data.py çıktı dosya adlarına kaynak klasör adını önek yapar)
+    python scripts/download_data.py --workspace antiuav-hab1g --project uav_tv --version 10 \
+        --location ../datasets/aday/uav_tv                            # ek set UAV_tv v10
+    # ardından prepare_data.py docstring'indeki --birlestir komutu -> ../datasets/drone
 """
 
 import argparse
@@ -37,7 +45,7 @@ VERSION = 3  # v3: augmentation YOK (v5 train 2 ek augment kopyası içeriyor; Y
 
 EXPORT_FORMAT = "yolov8"
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DATASET_DIR = (REPO_ROOT / ".." / "datasets" / "drone").resolve()
+RAW_ROOT = (REPO_ROOT / ".." / "datasets" / "raw").resolve()  # ham indirmeler; birleşik set ../datasets/drone
 DATA_YAML = REPO_ROOT / "data" / "data.yaml"
 
 # Göreli `path` Ultralytics'te çalışma dizinine göre çözülür; bu yüzden
@@ -61,7 +69,8 @@ def parse_args() -> argparse.Namespace:
         "--version", type=int, default=VERSION,
         help="Veri seti sürüm numarası (varsayılan: en son sürüm)",
     )
-    parser.add_argument("--location", type=Path, default=DATASET_DIR, help=f"İndirme dizini (varsayılan: {DATASET_DIR})")
+    parser.add_argument("--location", type=Path, default=None,
+                        help=f"İndirme dizini (varsayılan: {RAW_ROOT}/<proje>-v<sürüm>)")
     parser.add_argument("--overwrite", action="store_true", help="Dizin varsa yeniden indir")
     parser.add_argument("--yaml-only", action="store_true", help="İndirme yapma, sadece data/data.yaml yaz")
     return parser.parse_args()
@@ -138,7 +147,8 @@ def write_data_yaml() -> None:
 def main() -> None:
     args = parse_args()
     if not args.yaml_only:
-        location = download(args.workspace, args.project, args.version, args.location.resolve(), args.overwrite)
+        location = args.location or RAW_ROOT / f"{args.project}-v{args.version or 'son'}"
+        location = download(args.workspace, args.project, args.version, location.resolve(), args.overwrite)
         check_source_classes(location)
     write_data_yaml()
 
