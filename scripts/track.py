@@ -10,6 +10,9 @@ results/videos/<girdi_adı>_<tracker>.mp4 olarak tarayıcıda oynayan H.264 form
     python scripts/track.py --source data/videos/test.mp4 --tracker botsort.yaml --conf 0.3
     python scripts/track.py --source 0            # webcam
     python scripts/track.py --source X.mp4 --vektor-yok   # hareket oku çizme
+    python scripts/track.py --karsilastir --weights models/weights/best.pt [--sources a.mp4 b.mp4]
+        # ByteTrack vs BoT-SORT x track_buffer {30,60}: her video x koşul için vekil metrikler (GT yok) ->
+        # results/figures/takip_tracker_karsilastirma.{csv,png}; tanımlar: tracker_olc()
 
 SÖZLEŞME (app.py bunu import eder, imzayı değiştirme):
     run_tracking(source, weights="models/weights/best.pt", conf=0.25,
@@ -187,13 +190,15 @@ def _h264_donustur(yol: Path) -> bool:
     return False
 
 
-def _tracker_cfg(tracker: str, conf: float) -> tuple:
+def _tracker_cfg(tracker: str, conf: float, track_buffer=None) -> tuple:
     """Kullanıcı eşiğini tracker'ın 'yüksek güven' eşiğine taşır.
 
     ByteTrack ikinci eşleştirmede track_low_thresh < skor < track_high_thresh aralığındaki
     düşük güvenli kutuları kullanır. Dedektöre conf=0.25 verilirse bu aralık hep boş kalır.
     Bu yüzden dedektöre düşük eşik (track_low_thresh) verilir; kullanıcının conf değeri
     track_high_thresh ve new_track_thresh olur. (geçici_yaml_yolu, dedektör_conf) döner.
+    track_buffer: kaybolan izin kaç kare boyunca "kayıp" olarak saklanıp yeniden
+    eşleşebileceği. None ise yaml'daki değer (Ultralytics varsayılanı 30) korunur.
     """
     import tempfile
 
@@ -205,13 +210,21 @@ def _tracker_cfg(tracker: str, conf: float) -> tuple:
         yol = UL_ROOT / "cfg" / "trackers" / Path(tracker).name
     cfg = yaml.safe_load(yol.read_text())
     low = float(cfg.get("track_low_thresh", 0.1))
-    if conf <= low:  # eşik zaten çok düşük: varsayılan ayarlarla bırak
-        return str(yol), conf
-    cfg["track_high_thresh"] = float(conf)
-    cfg["new_track_thresh"] = max(float(conf), float(cfg.get("new_track_thresh", conf)))
-    gecici = Path(tempfile.gettempdir()) / f"k3_{yol.stem}_{conf:.2f}.yaml"
+    ek = ""
+    if track_buffer is not None:
+        cfg["track_buffer"] = int(track_buffer)
+        ek = f"_tb{int(track_buffer)}"
+    if conf <= low:  # eşik zaten çok düşük: eşikleri varsayılan bırak
+        if not ek:
+            return str(yol), conf
+        det_conf = conf
+    else:
+        cfg["track_high_thresh"] = float(conf)
+        cfg["new_track_thresh"] = max(float(conf), float(cfg.get("new_track_thresh", conf)))
+        det_conf = low
+    gecici = Path(tempfile.gettempdir()) / f"k3_{yol.stem}_{conf:.2f}{ek}.yaml"
     gecici.write_text(yaml.safe_dump(cfg))
-    return str(gecici), low
+    return str(gecici), det_conf
 
 
 def _eski_gecicileri_sil(saat: float = 1.0):
@@ -342,15 +355,231 @@ def son_istatistik() -> dict:
     return dict(_son_istatistik)
 
 
+# --------------------------------------------------------------------------------------
+# ByteTrack vs BoT-SORT karşılaştırması (vekil metrikler; gerçek etiket/GT YOK)
+# --------------------------------------------------------------------------------------
+KARSILASTIRMA_CSV = ROOT / "results" / "figures" / "takip_tracker_karsilastirma.csv"
+KARSILASTIRMA_PNG = ROOT / "results" / "figures" / "takip_tracker_karsilastirma.png"
+KISA_IZ_KARE = 15       # bundan az karede görünen iz "kısa ömürlü" sayılır (~0,5 sn @30 FPS)
+PARCA_BOSLUK_KARE = 30  # ölü izin son karesi ile yeni ID'nin ilk karesi arası en fazla bu kadar
+PARCA_MESAFE_ORAN = 0.10  # ... ve merkezler arası mesafe <= bu oran x görüntü köşegeni
+TRACK_BUFFERLAR = (30, 60)  # karşılaştırılan track_buffer değerleri (30 = Ultralytics varsayılanı)
+KARSILASTIRMA_ALANLARI = ["video", "kosul", "tracker", "track_buffer", "agirlik", "kare",
+                          "benzersiz_id",
+                          "ort_tespit_kare", "kisa_iz", "parcalanma", "ort_iz_omru_kare", "fps"]
+
+
+def _parcalanma_say(izler: dict, kosegen: float) -> int:
+    """Parçalanma vekili: bir iz kaybolduktan kısa süre sonra yakınında doğan yeni ID sayısı.
+
+    izler: {id: {"ilk", "son" (kare no), "ilk_merkez", "son_merkez" (x, y)}}.
+    Yeni ID B, şu koşulları sağlayan bir A izi varsa "parçalanma" sayılır:
+      A.son < B.ilk, B.ilk - A.son <= PARCA_BOSLUK_KARE ve
+      |A.son_merkez - B.ilk_merkez| <= PARCA_MESAFE_ORAN * köşegen.
+    Her ölü A en fazla bir kez eşlenir (en yakın aday seçilir). Yani aynı hedefin ID
+    değiştirmesi (ID switch / iz kopması) için kaba bir tahmindir; iki farklı drone'un
+    yer değiştirmesi gibi durumlarda yanılabilir.
+    """
+    sinir = PARCA_MESAFE_ORAN * kosegen
+    kullanildi = set()
+    sayi = 0
+    for b_id, b in sorted(izler.items(), key=lambda kv: kv[1]["ilk"]):
+        en_iyi, en_iyi_d = None, None
+        for a_id, a in izler.items():
+            if a_id == b_id or a_id in kullanildi:
+                continue
+            bosluk = b["ilk"] - a["son"]
+            if not (0 < bosluk <= PARCA_BOSLUK_KARE):
+                continue
+            d = float(np.hypot(a["son_merkez"][0] - b["ilk_merkez"][0],
+                               a["son_merkez"][1] - b["ilk_merkez"][1]))
+            if d <= sinir and (en_iyi_d is None or d < en_iyi_d):
+                en_iyi, en_iyi_d = a_id, d
+        if en_iyi is not None:
+            kullanildi.add(en_iyi)
+            sayi += 1
+    return sayi
+
+
+def tracker_olc(source, weights=DEFAULT_WEIGHTS, conf=0.25, tracker="bytetrack.yaml",
+                track_buffer=None) -> dict:
+    """Bir videoyu bir tracker ile çizim/video yazımı yapmadan işler, vekil metrikleri döner.
+
+    Tespit + takip hattı run_tracking ile aynıdır (aynı _tracker_cfg eşikleri, aynı cihaz).
+    track_buffer verilirse geçici tracker yaml'ında o değer kullanılır (None: yaml'daki değer).
+    Ölçülenler (GT olmadığı için hepsi VEKİL metriktir, doğruluk ölçmez):
+      kare             : işlenen kare sayısı
+      benzersiz_id     : çıktıda en az bir kez görünen farklı iz ID'si sayısı (onaylanmış izler)
+      ort_tespit_kare  : kare başına ortalama ID'li kutu sayısı (tracker çıktısı)
+      kisa_iz          : KISA_IZ_KARE'den az karede görünen iz sayısı (kısa ömürlü, çoğu zaman
+                         yanlış pozitif ya da kopmuş iz parçası)
+      parcalanma       : _parcalanma_say tanımı (ID değişimi / iz kopması vekili)
+      ort_iz_omru_kare : bir izin göründüğü ortalama kare sayısı
+      fps              : tespit+takip hızı; ilk kare (model ısınması) hariç, çizim ve video
+                         yazımı dahil değil
+    Benzersiz ID için ideal değer videodaki gerçek drone sayısıdır; kısa iz ve parçalanma
+    düşük, iz ömrü uzun olması daha kararlı takip anlamına gelir.
+    """
+    model = YOLO(_agirlik_bul(weights))  # her çalıştırmada yeni model: tracker durumu sıfır
+    tracker_yaml, det_conf = _tracker_cfg(tracker, conf, track_buffer=track_buffer)
+    akis = model.track(str(source), stream=True, persist=True, tracker=tracker_yaml,
+                       conf=det_conf, device=_cihaz_sec(), verbose=False)
+    izler = {}
+    kare, toplam_kutu, kosegen, t0 = 0, 0, 1.0, None
+    try:
+        for r in akis:
+            if kare == 0:
+                h, w = r.orig_img.shape[:2]
+                kosegen = float(np.hypot(w, h))
+            if kare == 1:
+                t0 = time.perf_counter()  # ilk kare ısınma: zamanlamaya katma
+            b = r.boxes
+            if b is not None and b.id is not None:
+                ids = b.id.cpu().numpy().astype(int)
+                xyxy = b.xyxy.cpu().numpy()
+                toplam_kutu += len(ids)
+                for tid, (x1, y1, x2, y2) in zip(ids.tolist(), xyxy):
+                    m = ((x1 + x2) / 2, (y1 + y2) / 2)
+                    iz = izler.setdefault(tid, {"ilk": kare, "ilk_merkez": m, "sayi": 0})
+                    iz["son"], iz["son_merkez"] = kare, m
+                    iz["sayi"] += 1
+            kare += 1
+    finally:
+        akis.close()
+    if kare == 0:
+        raise RuntimeError(f"Kaynaktan hiç kare okunamadı: {source}")
+    sure = time.perf_counter() - t0 if t0 is not None else 0.0
+    omurler = [iz["sayi"] for iz in izler.values()]
+    return {
+        "kare": kare,
+        "benzersiz_id": len(izler),
+        "ort_tespit_kare": round(toplam_kutu / kare, 3),
+        "kisa_iz": sum(1 for o in omurler if o < KISA_IZ_KARE),
+        "parcalanma": _parcalanma_say(izler, kosegen),
+        "ort_iz_omru_kare": round(float(np.mean(omurler)), 1) if omurler else 0.0,
+        "fps": round((kare - 1) / sure, 2) if sure > 0 else 0.0,
+    }
+
+
+def _agirlik_etiketi(weights) -> str:
+    """Grafik başlığı için ağırlık adı; best.pt değilse 'deneme modeli' eklenir."""
+    ad = Path(_agirlik_bul(weights)).name
+    return ad if ad == "best.pt" else f"{ad} (deneme modeli)"
+
+
+def _karsilastirma_grafigi(satirlar: list, baslik_agirlik: str, yol: Path):
+    """Gruplanmış çubuk grafik: her metrik için bir panel, video başına iki tracker çubuğu."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    videolar = list(dict.fromkeys(s["video"] for s in satirlar))
+    kosullar = list(dict.fromkeys(s["kosul"] for s in satirlar))
+    trackerlar = kosullar  # her çubuk bir koşul (tracker x track_buffer)
+    # Renk tracker'ı (sabit kategorik sıra), doku track_buffer'ı kodlar: varsayılan dolu,
+    # diğer değerler taralı. Böylece kimlik yalnız renge bağlı kalmaz.
+    renkler = {"bytetrack": "#257de0", "botsort": "#f47230"}
+    kosul_bilgi = {s["kosul"]: (s["tracker"], int(s["track_buffer"])) for s in satirlar}
+    tb_taban = min(tb for _, tb in kosul_bilgi.values())  # dolu çizilen (en küçük) değer
+    metrikler = [("benzersiz_id", "Benzersiz ID"), ("kisa_iz", f"Kısa iz (<{KISA_IZ_KARE} kare)"),
+                 ("parcalanma", "Parçalanma (yeni ID)"), ("fps", "FPS")]
+    kisa = [v if len(v) <= 20 else v[:18] + "…" for v in videolar]
+    x = np.arange(len(videolar))
+    gen = 0.8 / max(1, len(trackerlar))
+
+    fig, axes = plt.subplots(len(metrikler), 1, figsize=(max(8, 1.3 * len(videolar)), 11),
+                             sharex=True)
+    for ax, (anahtar, ad) in zip(axes, metrikler):
+        for i, t in enumerate(trackerlar):
+            degerler = [next((float(s[anahtar]) for s in satirlar
+                              if s["video"] == v and s["kosul"] == t), 0.0) for v in videolar]
+            trk, tb = kosul_bilgi[t]
+            ax.bar(x + (i - (len(trackerlar) - 1) / 2) * gen, degerler, gen * 0.92,
+                   color=renkler.get(trk, f"C{i}"), label=t, zorder=2,
+                   hatch=None if tb == tb_taban else "///", edgecolor="white", linewidth=0)
+        ax.set_ylabel(ad, color="#191919")
+        ax.grid(axis="y", color="#e6e6e6", zorder=0)
+        for k in ("top", "right"):
+            ax.spines[k].set_visible(False)
+        ax.spines["left"].set_color("#999999")
+        ax.spines["bottom"].set_color("#999999")
+        ax.tick_params(colors="#666666")
+    axes[-1].set_xticks(x)
+    axes[-1].set_xticklabels(kisa, rotation=25, ha="right")
+    axes[0].legend(frameon=False, ncol=len(trackerlar), loc="lower right",
+                   bbox_to_anchor=(1.0, 1.0))
+    fig.suptitle(f"ByteTrack ve BoT-SORT (track_buffer {'/'.join(map(str, TRACK_BUFFERLAR))}): "
+                 f"{baslik_agirlik}\n"
+                 "Vekil metrikler (gerçek etiket yok); FPS: tespit+takip, çizim hariç",
+                 color="#191919")
+    fig.tight_layout()
+    yol.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(yol, dpi=150)
+    plt.close(fig)
+
+
+def karsilastir(sources, weights=DEFAULT_WEIGHTS, conf=0.25, trackers=TRACKERS,
+                track_bufferlar=TRACK_BUFFERLAR, csv_yol=KARSILASTIRMA_CSV,
+                png_yol=KARSILASTIRMA_PNG) -> list:
+    """Her video x tracker x track_buffer koşulu için tracker_olc çalıştırır; CSV + grafik yazar.
+
+    Koşul adı "<tracker>_tb<track_buffer>" (ör. bytetrack_tb30, botsort_tb60).
+
+    Satır listesi döner. Sonuçlar vekil metriktir (bkz. tracker_olc); doğruluk (MOTA/IDF1)
+    için gerçek takip etiketi gerekir, bu repoda yoktur.
+    """
+    import csv
+
+    agirlik_adi = Path(_agirlik_bul(weights)).name
+    satirlar = []
+    for src in sources:
+        for t in trackers:
+            for tb in track_bufferlar:
+                kosul = f"{Path(t).stem}_tb{int(tb)}"
+                print(f"[karşılaştırma] {Path(src).name} / {kosul} ...", flush=True)
+                m = tracker_olc(src, weights=weights, conf=conf, tracker=t, track_buffer=tb)
+                satir = {"video": Path(src).stem, "kosul": kosul, "tracker": Path(t).stem,
+                         "track_buffer": int(tb), "agirlik": agirlik_adi, **m}
+                satirlar.append(satir)
+                print("   ", {k: satir[k] for k in KARSILASTIRMA_ALANLARI[5:]}, flush=True)
+    Path(csv_yol).parent.mkdir(parents=True, exist_ok=True)
+    with open(csv_yol, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=KARSILASTIRMA_ALANLARI)
+        w.writeheader()
+        w.writerows(satirlar)
+    _karsilastirma_grafigi(satirlar, _agirlik_etiketi(weights), Path(png_yol))
+    return satirlar
+
+
 def main():
     ap = argparse.ArgumentParser(description="YOLO11 + ByteTrack/BoT-SORT ile İHA takibi")
-    ap.add_argument("--source", required=True,
+    ap.add_argument("--source",
                     help="Video yolu ya da webcam için 0 (webcam'de Ctrl+C ile durdur; kayıt korunur)")
+    ap.add_argument("--karsilastir", action="store_true",
+                    help="ByteTrack vs BoT-SORT vekil metrik karşılaştırması (CSV + PNG)")
+    ap.add_argument("--track-bufferlar", nargs="+", type=int, default=list(TRACK_BUFFERLAR),
+                    help="--karsilastir için track_buffer değerleri (varsayılan: 30 60)")
+    ap.add_argument("--sources", nargs="+",
+                    help="--karsilastir için videolar (varsayılan: data/videos/*.mp4)")
     ap.add_argument("--weights", default=DEFAULT_WEIGHTS)
     ap.add_argument("--conf", type=float, default=0.25)
     ap.add_argument("--tracker", default="bytetrack.yaml", choices=TRACKERS)
     ap.add_argument("--vektor-yok", action="store_true", help="Hareket vektörü (ok) çizme")
     a = ap.parse_args()
+
+    if a.karsilastir:
+        kaynaklar = a.sources or sorted(str(p) for p in (ROOT / "data" / "videos").glob("*.mp4"))
+        if not kaynaklar:
+            ap.error("Karşılaştırılacak video yok (data/videos/*.mp4 boş; --sources verin)")
+        satirlar = karsilastir(kaynaklar, weights=a.weights, conf=a.conf,
+                               track_bufferlar=a.track_bufferlar)
+        print("\n" + ",".join(KARSILASTIRMA_ALANLARI))
+        for s in satirlar:
+            print(",".join(str(s[k]) for k in KARSILASTIRMA_ALANLARI))
+        print(f"\nCSV: {KARSILASTIRMA_CSV}\nPNG: {KARSILASTIRMA_PNG}")
+        return
+    if not a.source:
+        ap.error("--source gerekli (ya da --karsilastir kullanın)")
 
     if a.vektor_yok:
         for _ in takip_akisi(a.source, weights=a.weights, conf=a.conf, tracker=a.tracker,
