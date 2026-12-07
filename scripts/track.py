@@ -363,10 +363,21 @@ KARSILASTIRMA_PNG = ROOT / "results" / "figures" / "takip_tracker_karsilastirma.
 KISA_IZ_KARE = 15       # bundan az karede görünen iz "kısa ömürlü" sayılır (~0,5 sn @30 FPS)
 PARCA_BOSLUK_KARE = 30  # ölü izin son karesi ile yeni ID'nin ilk karesi arası en fazla bu kadar
 PARCA_MESAFE_ORAN = 0.10  # ... ve merkezler arası mesafe <= bu oran x görüntü köşegeni
+# Uzun video adları için CSV/grafikte kullanılan kısa etiketler (dosya adı öneki -> etiket)
+VIDEO_ETIKETLERI = {"Multi-Manufacturer Drone Swarm Strike": "auterion_suru"}
 TRACK_BUFFERLAR = (30, 60)  # karşılaştırılan track_buffer değerleri (30 = Ultralytics varsayılanı)
 KARSILASTIRMA_ALANLARI = ["video", "kosul", "tracker", "track_buffer", "agirlik", "kare",
                           "benzersiz_id",
                           "ort_tespit_kare", "kisa_iz", "parcalanma", "ort_iz_omru_kare", "fps"]
+
+
+def _video_etiketi(source) -> str:
+    """CSV/grafik için kısa video adı: VIDEO_ETIKETLERI önekine uyarsa etiketi, yoksa dosya adı."""
+    ad = Path(source).stem
+    for onek, etiket in VIDEO_ETIKETLERI.items():
+        if ad.startswith(onek):
+            return etiket
+    return ad
 
 
 def _parcalanma_say(izler: dict, kosegen: float) -> int:
@@ -483,7 +494,7 @@ def _karsilastirma_grafigi(satirlar: list, baslik_agirlik: str, yol: Path):
     tb_taban = min(tb for _, tb in kosul_bilgi.values())  # dolu çizilen (en küçük) değer
     metrikler = [("benzersiz_id", "Benzersiz ID"), ("kisa_iz", f"Kısa iz (<{KISA_IZ_KARE} kare)"),
                  ("parcalanma", "Parçalanma (yeni ID)"), ("fps", "FPS")]
-    kisa = [v if len(v) <= 20 else v[:18] + "…" for v in videolar]
+    kisa = [v if len(v) <= 30 else v[:28] + "…" for v in videolar]
     x = np.arange(len(videolar))
     gen = 0.8 / max(1, len(trackerlar))
 
@@ -538,7 +549,7 @@ def karsilastir(sources, weights=DEFAULT_WEIGHTS, conf=0.25, trackers=TRACKERS,
                 kosul = f"{Path(t).stem}_tb{int(tb)}"
                 print(f"[karşılaştırma] {Path(src).name} / {kosul} ...", flush=True)
                 m = tracker_olc(src, weights=weights, conf=conf, tracker=t, track_buffer=tb)
-                satir = {"video": Path(src).stem, "kosul": kosul, "tracker": Path(t).stem,
+                satir = {"video": _video_etiketi(src), "kosul": kosul, "tracker": Path(t).stem,
                          "track_buffer": int(tb), "agirlik": agirlik_adi, **m}
                 satirlar.append(satir)
                 print("   ", {k: satir[k] for k in KARSILASTIRMA_ALANLARI[5:]}, flush=True)
