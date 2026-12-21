@@ -13,6 +13,9 @@ results/videos/<girdi_adı>_<tracker>.mp4 olarak tarayıcıda oynayan H.264 form
     python scripts/track.py --karsilastir --weights models/weights/best.pt [--sources a.mp4 b.mp4]
         # ByteTrack vs BoT-SORT x track_buffer {30,60}: her video x koşul için vekil metrikler (GT yok) ->
         # results/figures/takip_tracker_karsilastirma.{csv,png}; tanımlar: tracker_olc()
+    python scripts/track.py --model-karsilastir [--sources a.mp4 b.mp4]
+        # MODEL_KARSILASTIRMA'daki ağırlıklar (hazır HF modeli, ekip yolo11n/s): her 2. karede
+        # yalnız tespit (takip yok), vekil metrikler -> results/figures/takip_model_karsilastirma.{csv,png}
 
 SÖZLEŞME (app.py bunu import eder, imzayı değiştirme):
     run_tracking(source, weights="models/weights/best.pt", conf=0.25,
@@ -562,12 +565,114 @@ def karsilastir(sources, weights=DEFAULT_WEIGHTS, conf=0.25, trackers=TRACKERS,
     return satirlar
 
 
+# --------------------------------------------------------------------------------------
+# Model karşılaştırması (yalnız tespit; takipçi kullanılmaz)
+# --------------------------------------------------------------------------------------
+MODEL_KARSILASTIRMA = [  # (etiket, ağırlık yolu) — yolu olmayan atlanır
+    ("hazir_hf_yolo11n", "models/weights/hazir_drone_yolo11.pt"),  # HF SkyGuardAI/drone-detection-yolov11
+    ("ekip_yolo11n", "models/weights/best.pt"),
+    ("ekip_yolo11s", "models/weights/best_s.pt"),
+]
+NEGATIF_VIDEOLAR = {"negatif_kus_surusu", "ek_kus_ikili_negatif"}  # drone yok: her tespit yanlış pozitif
+MODEL_KARS_ADIM = 2  # her kaçıncı kare işlenir
+MODEL_KARS_CSV = ROOT / "results" / "figures" / "takip_model_karsilastirma.csv"
+MODEL_KARS_ALANLARI = ["video", "tur", "model", "kare", "tespitli_kare_yuzde", "ort_kutu_kare",
+                       "ort_guven", "fps"]
+
+
+def model_olc(source, weights, conf=0.25, adim=MODEL_KARS_ADIM) -> dict:
+    """Bir videoda tek modelin vekil tespit metrikleri (gerçek etiket yok).
+
+    tespitli_kare_yuzde: en az bir kutu bulunan işlenen karelerin yüzdesi (pozitif videoda
+    yüksek = iyi, ama yanlış pozitifleri de içerir; negatif videoda doğrudan yanlış alarm oranı).
+    fps: yalnız model çıkarımı (okuma/çizim hariç).
+    """
+    model, cihaz = YOLO(_agirlik_bul(weights)), _cihaz_sec()
+    cap = cv2.VideoCapture(str(source))
+    i = k = tespitli = kutu = 0
+    guven = sure = 0.0
+    while True:
+        ok, kare = cap.read()
+        if not ok:
+            break
+        if i % adim == 0:
+            t0 = time.perf_counter()
+            b = model.predict(kare, conf=conf, imgsz=640, device=cihaz, verbose=False)[0].boxes
+            sure += time.perf_counter() - t0
+            k += 1
+            tespitli += len(b) > 0
+            kutu += len(b)
+            guven += float(b.conf.sum()) if len(b) else 0.0
+        i += 1
+    cap.release()
+    return {"kare": k, "tespitli_kare_yuzde": round(100 * tespitli / max(k, 1), 1),
+            "ort_kutu_kare": round(kutu / max(k, 1), 3),
+            "ort_guven": round(guven / kutu, 3) if kutu else 0.0,
+            "fps": round(k / sure, 1) if sure else 0.0}
+
+
+def _model_grafigi(satirlar: list, modeller: list, yol: Path):
+    """Video başına tespitli kare yüzdesi, model başına bir çubuk; negatif videolar gölgeli."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    videolar = list(dict.fromkeys(s["video"] for s in satirlar))
+    x, gen = np.arange(len(videolar)), 0.8 / len(modeller)
+    renkler = ["#2a78b5", "#e08a2c", "#3f9a5b"]
+    fig, ax = plt.subplots(figsize=(max(8, 1.2 * len(videolar)), 5.5))
+    for j, ad in enumerate(modeller):
+        y = [next(float(s["tespitli_kare_yuzde"]) for s in satirlar
+                  if s["video"] == v and s["model"] == ad) for v in videolar]
+        ax.bar(x + (j - (len(modeller) - 1) / 2) * gen, y, gen * 0.92, label=ad,
+               color=renkler[j % len(renkler)], zorder=2)
+    for j, v in enumerate(videolar):
+        if v in NEGATIF_VIDEOLAR:
+            ax.axvspan(j - 0.45, j + 0.45, color="#f3d6d6", zorder=0)
+    ax.set_xticks(x, [v + (" (negatif)" if v in NEGATIF_VIDEOLAR else "") for v in videolar],
+                  rotation=30, ha="right", fontsize=8)
+    ax.set_ylabel("Tespit olan kare (%)")
+    ax.set_ylim(0, 105)
+    ax.grid(axis="y", color="#e6e6e6", zorder=0)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.set_title("Model karşılaştırması: tespit olan kare oranı (conf=0,25; vekil metrik, "
+                 "gölgeli = negatif video, yüksek değer = yanlış alarm)", fontsize=10)
+    ax.legend(frameon=False)
+    fig.tight_layout()
+    fig.savefig(yol, dpi=150)
+    plt.close(fig)
+
+
+def model_karsilastir(sources, conf=0.25, modeller=MODEL_KARSILASTIRMA,
+                      csv_yol=MODEL_KARS_CSV) -> list:
+    """Her video x model için model_olc çalıştırır; CSV + PNG yazar, satır listesi döner."""
+    import csv
+
+    mevcut = [(ad, w) for ad, w in modeller if (ROOT / w).exists() or Path(w).exists()]
+    satirlar = []
+    for src in sources:
+        for ad, w in mevcut:
+            print(f"[model] {Path(src).name} / {ad} ...", flush=True)
+            v = _video_etiketi(src)
+            satirlar.append({"video": v, "tur": "negatif" if v in NEGATIF_VIDEOLAR else "pozitif",
+                             "model": ad, **model_olc(src, w, conf=conf)})
+    Path(csv_yol).parent.mkdir(parents=True, exist_ok=True)
+    with open(csv_yol, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=MODEL_KARS_ALANLARI)
+        w.writeheader()
+        w.writerows(satirlar)
+    _model_grafigi(satirlar, [ad for ad, _ in mevcut], Path(csv_yol).with_suffix(".png"))
+    return satirlar
+
+
 def main():
     ap = argparse.ArgumentParser(description="YOLO11 + ByteTrack/BoT-SORT ile İHA takibi")
     ap.add_argument("--source",
                     help="Video yolu ya da webcam için 0 (webcam'de Ctrl+C ile durdur; kayıt korunur)")
     ap.add_argument("--karsilastir", action="store_true",
                     help="ByteTrack vs BoT-SORT vekil metrik karşılaştırması (CSV + PNG)")
+    ap.add_argument("--model-karsilastir", action="store_true",
+                    help="Hazır HF modeli vs ekip yolo11n/s tespit karşılaştırması (CSV + PNG)")
     ap.add_argument("--track-bufferlar", nargs="+", type=int, default=list(TRACK_BUFFERLAR),
                     help="--karsilastir için track_buffer değerleri (varsayılan: 30 60)")
     ap.add_argument("--sources", nargs="+",
@@ -578,6 +683,14 @@ def main():
     ap.add_argument("--vektor-yok", action="store_true", help="Hareket vektörü (ok) çizme")
     a = ap.parse_args()
 
+    if a.model_karsilastir:
+        kaynaklar = a.sources or sorted(str(p) for p in (ROOT / "data" / "videos").glob("*.mp4"))
+        satirlar = model_karsilastir(kaynaklar, conf=a.conf)
+        print("\n" + ",".join(MODEL_KARS_ALANLARI))
+        for s in satirlar:
+            print(",".join(str(s[k]) for k in MODEL_KARS_ALANLARI))
+        print(f"\nCSV: {MODEL_KARS_CSV}\nPNG: {MODEL_KARS_CSV.with_suffix('.png')}")
+        return
     if a.karsilastir:
         kaynaklar = a.sources or sorted(str(p) for p in (ROOT / "data" / "videos").glob("*.mp4"))
         if not kaynaklar:

@@ -25,6 +25,8 @@ from scripts.track import MIN_HIZ, _cihaz_sec, takip_akisi
 ROOT = Path(__file__).resolve().parent
 WEIGHTS = ROOT / "models" / "weights" / "best.pt"
 FALLBACK_WEIGHTS = "yolo11n.pt"
+# Ekibin eğittiği ağırlıklar (dosya adı -> mimari); diğer .pt dosyaları "deneme modeli" sayılır
+EKIP_MODELLERI = {"best.pt": "YOLO11n", "best_s.pt": "YOLO11s"}
 VIDEO_DIR = ROOT / "data" / "videos"
 UPLOAD_DIR = Path(tempfile.gettempdir()) / "iha_takip_yuklenen"
 VIDEO_TURLERI = ["mp4", "avi", "mov"]
@@ -237,9 +239,10 @@ with st.sidebar:
     if secenekler:
         secili = st.selectbox("Ağırlık dosyası", secenekler, format_func=lambda p: p.name)
         weights = str(secili)
-        if secili == WEIGHTS:
+        if secili.name in EKIP_MODELLERI:
             model_durum = ("yesil", "EĞİTİLMİŞ")
-            st.markdown(_not_html("yesil", "EKİP MODELİ", WEIGHTS.name), unsafe_allow_html=True)
+            st.markdown(_not_html("yesil", "EKİP MODELİ",
+                                  f"{secili.name} ({EKIP_MODELLERI[secili.name]})"), unsafe_allow_html=True)
         else:
             model_durum = ("sari", "DENEME")
             st.markdown(_not_html("sari", "DENEME MODELİ", "Ekibin modeli değil; yalnızca deneme amaçlı."),
