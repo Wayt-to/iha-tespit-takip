@@ -99,7 +99,7 @@ BoT-SORT [K3-2], ByteTrack'in ilişkilendirme şeması üzerine inşa edilmiş b
 - **Kamera hareketi telafisi (GMC):** Ardışık kareler arasındaki global kamera hareketini kestirip iz tahminlerini buna göre düzeltir. Ultralytics varsayılanı `gmc_method: sparseOptFlow`'dur. Hareketli bir kameradan çekilmiş İHA videolarında bu özelliğin kimlik sürekliliğine katkı sağlaması beklenir; ancak ek hesaplama maliyeti getirir.
 - **Görünüm (Re-ID) bilgisi:** İsteğe bağlı olarak IoU maliyetini görünüm benzerliğiyle birleştirir (`proximity_thresh: 0.5`, `appearance_thresh: 0.8`). Ultralytics varsayılan yapılandırmasında bu özellik kapalıdır (`with_reid: False`).
 
-Bu çalışmada temel takipçi olarak ByteTrack seçilmiştir; çünkü yalnızca hareket ve konum bilgisine dayanır, ek model gerektirmez ve hesaplama maliyeti düşüktür. İki takipçinin test videolarımızdaki kimlik değişimi sayıları ve hızları Bölüm 8'de karşılaştırılacaktır.
+Bu çalışmada temel takipçi olarak ByteTrack seçilmiştir; çünkü yalnızca hareket ve konum bilgisine dayanır, ek model gerektirmez ve hesaplama maliyeti düşüktür. İki takipçinin test videolarımızdaki kimlik değişimi sayıları ve hızları §8.3'te karşılaştırılmıştır.
 
 ### 6.6 Hareket vektörü: yön ve hız tahmini
 
@@ -233,7 +233,7 @@ python scripts/track.py --source data/videos/<video>.mp4 --vektor-yok          #
 Arayüz, sistemi kod yazmadan denemek ve sunumda canlı göstermek amacıyla Streamlit ile geliştirilmiştir. Başlıca işlevleri şunlardır:
 
 - **Video kaynağı:** `data/videos/` klasöründeki hazır videolardan biri seçilebilir ya da `mp4`, `avi` veya `mov` biçiminde bir dosya yüklenebilir. Yüklenen dosya, içeriğinin MD5 özetiyle adlandırılan geçici bir klasöre kaydedilir; aynı dosya tekrar yüklendiğinde diske yeniden yazılmaz.
-- **Kenar çubuğu ayarları:** güven eşiği (0,1–0,9, adım 0,05, varsayılan 0,25; §6.4'teki dönüşümle takipçiye aktarılır), takip algoritması (ByteTrack ya da BoT-SORT), hareket vektörü anahtarı (varsayılan açık) ve model seçici. Model seçici `models/weights/` klasöründeki tüm `.pt` dosyalarını listeler; `best.pt` varsa varsayılan olarak o seçilir ve "eğitilmiş model" olarak işaretlenir, başka bir dosya seçildiğinde arayüz bunun ekibin modeli olmadığını belirten bir uyarı gösterir. Klasörde ağırlık yoksa `yolo11n.pt` kullanılacağı uyarısı görüntülenir.
+- **Kenar çubuğu ayarları:** güven eşiği (0,1–0,9, adım 0,05, varsayılan 0,25; §6.4'teki dönüşümle takipçiye aktarılır), takip algoritması (ByteTrack ya da BoT-SORT), hareket vektörü anahtarı (varsayılan açık) ve model seçici. Model seçici `models/weights/` klasöründeki tüm `.pt` dosyalarını listeler; `best.pt` varsa varsayılan olarak o seçilir. Ekibin eğittiği ağırlıklar (`best.pt` = YOLO11n, `best_s.pt` = YOLO11s) "eğitilmiş model" olarak işaretlenir, başka bir dosya (ör. §8.2'deki hazır model) seçildiğinde arayüz bunun ekibin modeli olmadığını belirten bir uyarı gösterir. Klasörde ağırlık yoksa `yolo11n.pt` kullanılacağı uyarısı görüntülenir.
 - **Canlı takip:** Video seçilir seçilmez, ayrı bir "başlat" düğmesine gerek kalmadan takip başlatılır ve işlenen kareler sayfada videonun kendi hızında canlı olarak gösterilir (mekanizma aşağıda §7.3.1'de açıklanmıştır). Gösterim sırasında oynatma konumu, benzersiz İHA sayısı, kaynak/ekran FPS'i ve kare sayacı güncellenir; hareket vektörü açıksa her iz için kimlik, hız (px/sn), açı (°) ve yön adını ("KD", "SABİT" vb.) içeren bir tablo da canlı olarak yenilenir. Metin ve tablo, tarayıcı yükünü azaltmak için her karede değil en fazla 0,5 saniyede bir (`METRIK_ARALIGI`) güncellenir.
 - **Önbellek:** Her sonuç, (video özeti, güven eşiği, takipçi, ağırlık dosyası, hareket vektörü anahtarı) beşlisiyle oturum belleğinde saklanır. Aynı video aynı ayarlarla yeniden seçildiğinde tekrar işlenmez, kayıtlı sonuç doğrudan gösterilir; canlı akışı yeniden görmek için "▶ CANLI TEKRAR OYNAT" düğmesi sunulur. Aynı video ve takipçi için farklı güven eşikleri diskte aynı dosya adına yazıldığından, sonuç videosunun kendisi de bellekte tutulur; böylece farklı ayarların sonuçları birbirini ezmez.
 - **Sonuç ve indirme:** Video bittiğinde kayıtlı çıktı videosu sayfada oynatılır ve "Sonuç videosunu indir" düğmesiyle indirilebilir. Benzersiz İHA (ID) sayısı, ortalama işleme FPS'i, toplam süre ve kare sayısı metrik olarak gösterilir. Arayüzdeki ortalama işleme FPS'i, arka plan iş parçacığının yalnızca kare üretmekle geçirdiği süreye (model + takip + çizim + video yazımı + JPEG kodlama; kuyrukta bekleme hariç) göre hesaplanır; bu nedenle gerçek zamanlı oynatma için yapılan beklemelerden etkilenmez. Ayrıca durum satırında ekrana basılan kare sayısı da gösterilir.
@@ -263,7 +263,7 @@ $$
 - 60 FPS'lik, 30 saniyelik bir video 30 saniyede, yaklaşık 30 FPS'lik ekran hızıyla oynatılmış; seyreltme nedeniyle 1800 karenin 901'i ekrana basılmıştır.
 - Profil ölçümünde kare başına takip + çizim + video yazımı süresinin medyanı yaklaşık 10–12 ms, JPEG kodlama süresi yaklaşık 1 ms olmuştur.
 
-`best.pt` ile yapılacak hız ölçümleri §7.4'te raporlanacaktır.
+Ekibin modeliyle yapılan hız ölçümleri §7.4'te verilmiştir.
 
 [GÖRSEL BEKLENİYOR: results/figures/takip_arayuz_*.png — arayüz ekran görüntüsü (kenar çubuğu, canlı takip görüntüsü ve hız/yön tablosu)]
 
@@ -271,19 +271,124 @@ $$
 
 Geliştirme ve yerel çıkarım şu ortamda yapılmıştır: Apple M4 işlemcili bilgisayar (macOS 27.2.1), PyTorch MPS arka ucu; Python 3.12.16, `ultralytics` 8.4.226, PyTorch 2.15.0, OpenCV 5.1.0, Streamlit 1.68.0; H.264 dönüşümü için sistemde `ffmpeg` kurulu.
 
-<!-- TODO: FPS ölçümü — yalnızca k3-takip-gelistirici raporundaki / best.pt ile yapılan gerçek ölçümler; Kişi 2'nin results/metrics/metrics.csv FPS değeriyle karşılaştırma (metrics.csv'deki FPS yalnızca model çıkarımını, buradaki FPS takip + çizim + video yazımını da kapsar). -->
+**Hız.** 11 test videosunun (720p) tamamında, ekibin YOLO11n modeliyle (`best.pt`) ölçülen ortalama tespit + takip hızı **ByteTrack ile 63,8 FPS, BoT-SORT ile 57,0 FPS**'tir (`track_buffer=30`; çizim ve video yazımı hariç; §8.3). Yalnızca model çıkarımı ölçüldüğünde YOLO11n 109 FPS, YOLO11s 66 FPS'e ulaşmaktadır (§8.2). Aradaki fark takipçinin, video okumanın ve Ultralytics'in ön/son işlemesinin payıdır. Kişi 2'nin `results/metrics/metrics.csv` dosyasındaki FPS değerleri de yalnızca model çıkarımını kapsar (Bölüm 5). Arayüzde çizim, video yazımı ve JPEG kodlama da eklendiğinden işleme hızı biraz daha düşüktür. Yine de 25–30 FPS'lik videolar için gerçek zamanın iki katından hızlıdır.
 
-[SAYI BEKLENİYOR: best.pt ile test videolarında ortalama işleme FPS'i (ByteTrack ve BoT-SORT)]
+## 8. Takip Sonuçları ve Hata Analizi
 
-## 8. Takip Sonuçları ve Hata Analizi (~1,5 sayfa)
+Bu bölümde sistem 11 test videosunda (≈5,6 dakika, 10.137 kare) değerlendirilmiştir. Videolar eğitimde kullanılmamıştır. Hiçbir videonun kare düzeyinde etiketi (gerçek kutu ya da kimlik) bulunmadığından, takip doğruluğu MOTA/IDF1 gibi standart metriklerle ölçülememiştir. Bunun yerine aşağıda tanımlanan **vekil metrikler** kullanılmış ve sayısal sonuçlar nitel kare incelemesiyle birlikte yorumlanmıştır. Tüm ölçümler `conf=0,25` ve 640 px giriş boyutuyla, §7.4'teki donanımda yapılmıştır.
 
-> **TODO — ön gözlem, deneme modeliyle (sonuç değildir; sayı verilmemiştir):** Deneme testlerinde (ekibin modeli değil, deneme amaçlı hazır bir modelle) kuş sürüsü ve yolcu uçağının drone olarak tespit edildiği, yani yanlış pozitif üretildiği gözlenmiştir. Bu gözlem, `best.pt` geldiğinde aynı negatif videolarla tekrar test edilecek; ancak o zaman bu bölümde sonuç olarak raporlanacaktır. İlgili deneme videoları: `data/videos/ornek_kuslar_negatif.mp4` (kuş sürüsü, drone yok) ve `data/videos/ornek_ucak_yakini.mp4` (yolcu uçağı).
+### 8.1 Test videoları
 
-- **Test videoları tablosu:** video, süre, drone sayısı, ortalama FPS, ID değişimi (gözle sayım)
-- **Nitel sonuçlar:** her videodan 2–3 kare (ID'li kutular, iz çizgisi)
-- **Başarısız durumlar (önemli!):**
-  - çok küçük/uzak drone kaçırılıyor
-  - kuş/uçak drone sanılıyor (yanlış pozitif)
-  - drone kadrajdan çıkıp girince ID değişiyor
-  - hızlı hareket/bulanıklık
-- Her hata için olası çözüm (daha büyük imgsz, SAHI, daha fazla veri, Re-ID)
+Tablo 8.1'deki videolar üç gruptan oluşur: Kişi 1'in seçtiği resmi test videoları (Bölüm 3), Kişi 3'ün eklediği ek videolar ve modelleri ayırt edebilmek için sonradan eklenen, daha zor sahneler içeren "yeni" videolar. Yeni videolar, yüksek çözünürlüklü (1080p–4K) kaynaklardan 720p'ye indirgenmiş 30 saniyelik kesitlerdir. İki video yalnızca kuş içerir (drone yok); bunlarda üretilen her tespit yanlış pozitiftir.
+
+*Tablo 8.1. Test videoları (720p; kaynaklar [K3-11]–[K3-18] ve Bölüm 3).*
+
+| Video | Süre (sn) | Kare | Tür | Zorluk |
+|---|---|---|---|---|
+| `kolay_tek_drone_acik_gokyuzu` | 15,7 | 936 | pozitif | açık gökyüzünde tek, büyük drone |
+| `zor_kucuk_drone_cati_arkasi` | 30,0 | 1.799 | pozitif | küçük drone, çatı arkasına girip çıkıyor |
+| `negatif_kus_surusu` | 18,2 | 544 | negatif | kuş sürüsü |
+| `ek_iki_drone_bulutlu` | 30,0 | 900 | pozitif | bulutlu gökyüzünde iki drone |
+| `ek_kucuk_drone_uzak` | 30,0 | 900 | pozitif | uzak, küçük drone |
+| `ek_kus_ikili_negatif` | 30,0 | 750 | negatif | iki kuş |
+| `yeni_tek_drone_4k_uzak_yakin` | 30,0 | 1.800 | pozitif | 4K kaynak; drone uzaktan yakına, arazi ve gökyüzü önünde |
+| `yeni_iki_drone_cimen_onunde` | 30,0 | 900 | pozitif | çimen ve tepe önünde iki drone |
+| `yeni_suru_kucuk_dronelar` | 29,9 | 898 | pozitif | ağaç/zemin önünde küçük drone sürüsü |
+| `yeni_cok_kucuk_drone_cimen` | 30,0 | 750 | pozitif | çimen üzerinde çok küçük, uzak dronelar |
+| `yeni_tarla_ev_yanlis_pozitif` | 30,0 | 900 | pozitif | tarla/köy manzarası; ev çatıları drone'a benziyor |
+
+### 8.2 Tespit modellerinin karşılaştırılması
+
+Takip kalitesi doğrudan tespit kalitesine bağlı olduğundan, önce üç tespit modeli aynı videolarda karşılaştırılmıştır: ekibin eğittiği YOLO11n ve YOLO11s (Bölüm 5) ve geliştirme sürecinde deneme amacıyla kullanılan, Hugging Face'te yayımlanmış hazır bir YOLO11n modeli [K3-10]. Hazır model de tek sınıflı (`drone`) bir YOLO11n ince ayarıdır (≈2,6 M parametre, 100 epoch, 640 px); ancak hangi veri setiyle eğitildiği model dosyasında ve model sayfasında belirtilmemiştir.
+
+Ölçüm `python scripts/track.py --model-karsilastir` ile yapılmıştır: her videonun her ikinci karesinde yalnızca tespit (takip yok) çalıştırılır. Vekil metrikler şunlardır:
+
+- **Tespitli kare oranı (%):** en az bir kutu bulunan karelerin yüzdesi. Pozitif videolarda yüksek değer iyidir, ancak yanlış pozitifleri de içerebilir. Negatif videolarda doğrudan yanlış alarm oranıdır.
+- **Ortalama güven:** üretilen kutuların ortalama güven skoru.
+- **FPS:** yalnızca model çıkarımı (video okuma ve çizim hariç).
+
+*Tablo 8.2. Tespitli kare oranı (%), model başına (`results/figures/takip_model_karsilastirma.csv`).*
+
+| Video | Hazır HF YOLO11n | Ekip YOLO11n | Ekip YOLO11s |
+|---|---|---|---|
+| `kolay_tek_drone_acik_gokyuzu` | 100,0 | 100,0 | 100,0 |
+| `ek_iki_drone_bulutlu` | 100,0 | 100,0 | 100,0 |
+| `yeni_iki_drone_cimen_onunde` | **89,6** | 84,4 | 84,7 |
+| `yeni_tek_drone_4k_uzak_yakin` | **85,3** | 67,3 | 69,2 |
+| `yeni_cok_kucuk_drone_cimen` | **92,0** | 61,6 | 31,5 |
+| `yeni_tarla_ev_yanlis_pozitif` | **70,2** | 44,2 | 62,0 |
+| `zor_kucuk_drone_cati_arkasi` | **62,6** | 43,3 | 41,9 |
+| `ek_kucuk_drone_uzak` | **53,8** | 30,2 | 18,4 |
+| `yeni_suru_kucuk_dronelar` | 52,6 | 32,1 | **52,8** |
+| **Pozitif videolar ortalaması** | **78,5** | 62,6 | 62,3 |
+| `negatif_kus_surusu` (negatif) | 91,9 | **83,8** | 97,4 |
+| `ek_kus_ikili_negatif` (negatif) | 98,7 | 98,9 | **76,0** |
+| **Negatif videolar ortalaması** (düşük iyi) | 95,3 | 91,3 | **86,7** |
+| Ortalama çıkarım FPS'i | 106,3 | 109,3 | 66,0 |
+
+![Şekil 8.1. Üç modelin video başına tespitli kare oranı](../../results/figures/takip_model_karsilastirma.png)
+
+*Şekil 8.1. Video başına tespitli kare oranı. Gölgeli sütunlar negatif (yalnızca kuş içeren) videolardır; orada yüksek değer yanlış alarm demektir.*
+
+**Bulgular.**
+
+1. **Hazır model, drone içeren videolarda ekibin iki modelinden de belirgin biçimde daha başarılıdır.** Pozitif videolarda ortalama tespitli kare oranı hazır modelde %78,5, ekibin YOLO11n ve YOLO11s modellerinde sırasıyla %62,6 ve %62,3'tür (≈16 puan fark). Fark özellikle küçük ve uzak hedeflerde büyür: `yeni_cok_kucuk_drone_cimen` videosunda %92,0'a karşı %61,6 ve %31,5, `ek_kucuk_drone_uzak` videosunda %53,8'e karşı %30,2 ve %18,4. Kolay videolarda (büyük, açık gökyüzündeki drone) üç model de her karede tespit yapmaktadır. Hazır model aynı zamanda daha yüksek güvenle tespit yapar (pozitif videolarda ortalama güven çoğunlukla 0,75–0,85; ekip modellerinde 0,45–0,70), bu da güven eşiğinin yükseltilmesine daha dayanıklı olduğunu gösterir. Şekil 8.2'deki örnek karelerde hazır modelin, ekip modellerinin kaçırdığı küçük dronelardan birini ya da ikisini bulduğu görülmektedir.
+2. **Ekibin YOLO11s modeli ortalamada YOLO11n'den iyi değildir.** Test setinde s, n'den yalnızca 0,6 puan yüksek mAP50 almıştı (Bölüm 5). Videolarda da ortalama fark yoktur (%62,3'e karşı %62,6). s modeli sürü videosunda belirgin biçimde iyidir (%52,8'e karşı %32,1), ancak en küçük hedeflerde (`yeni_cok_kucuk_drone_cimen`, `ek_kucuk_drone_uzak`) daha çok kaçırır ve `yeni_tarla_ev_yanlis_pozitif` videosunda bir ev çatısını drone olarak işaretler (Şekil 8.2). Buna karşılık ≈1,7 kat yavaştır (66 FPS'e karşı 109 FPS). Bu nedenle ekip modelleri arasında gerçek zamanlı takip için YOLO11n tercih edilmiştir.
+3. **Kuşlar üç model için de ortak zayıflıktır.** Negatif videolarda karelerin %87–95'inde en az bir kuş drone olarak işaretlenmiştir. Hazır modelin daha yüksek tespit oranı bu nedenle "daha seçici" olduğu anlamına gelmez; kuş videolarında en yüksek yanlış alarm oranı (%95,3) da ondadır. Kuşlara karşı en az hata yapan model YOLO11s'tir (%86,7), fakat fark kullanım açısından anlamlı değildir.
+
+| | |
+|---|---|
+| ![Küçük dronelar](../../results/figures/takip_model_ornek_kucuk_drone.png) | ![Sürü](../../results/figures/takip_model_ornek_suru.png) |
+| ![Ev çatısı yanlış pozitifi](../../results/figures/takip_model_ornek_yanlis_pozitif_ev.png) | ![Kuş yanlış pozitifi](../../results/figures/takip_model_ornek_kus.png) |
+
+*Şekil 8.2. Aynı karede üç model (her görselde soldan sağa: hazır HF YOLO11n, ekip YOLO11n, ekip YOLO11s). Sol üst: çimen üzerinde çok küçük dronelar; sağ üst: zemine yakın küçük drone sürüsü; sol alt: YOLO11s'in ev çatısını drone sanması; sağ alt: kuşların üç model tarafından da drone sanılması.*
+
+**Olası nedenler.** Hazır modelin üstünlüğü için kesin bir açıklama verilemez, çünkü eğitim verisi bilinmemektedir. Olası etkenler: (i) daha uzun eğitim (100 epoch'a karşı 50); (ii) eğitim verisinin bizim test videolarımıza benzeyen yer seviyesinden çekilmiş drone görüntülerini daha çok içermesi. Bizim veri setimizin önemli bir kısmı (UAV_tv) farklı bir dağılımdan gelir ve küçük nesne oranı %43,8'dir (Bölüm 3). (iii) Hazır modelin eğitim verisinde bu videolarla aynı ya da çok benzer kareler bulunması, yani bir veri sızıntısı olasılığı da dışlanamaz. Bu nedenle sonuç, hazır modelin "genel olarak daha iyi" olduğu şeklinde değil, **bu 11 videodaki drone'ları daha sık ve daha yüksek güvenle bulduğu** şeklinde yorumlanmalıdır. Ekibin modelini iyileştirmek için daha uzun eğitim, daha büyük giriş boyutu (`imgsz=960`) ve yer seviyesinden çekilmiş drone görüntüleri eklenmesi önerilir (§8.4).
+
+### 8.3 ByteTrack ve BoT-SORT karşılaştırması
+
+İki takipçi, ekibin YOLO11n modeli (`best.pt`) ile, `track_buffer` 30 ve 60 kare değerleriyle bütün videolarda çalıştırılmıştır (`python scripts/track.py --karsilastir`). Vekil metrikler §7.2'de tanımlanmıştır: benzersiz ID sayısı, kısa iz sayısı (15 kareden kısa izler), parçalanma (ölen bir izin yakınında kısa süre içinde doğan yeni ID) ve tespit + takip FPS'i (çizim hariç).
+
+*Tablo 8.3. Takipçi karşılaştırması, 9 pozitif video toplamı ve 2 negatif video (`results/figures/takip_tracker_karsilastirma.csv`).*
+
+| Koşul | Benzersiz ID (pozitif) | Kısa iz (pozitif) | Parçalanma (pozitif) | Benzersiz ID (negatif) | Ort. FPS |
+|---|---|---|---|---|---|
+| ByteTrack, tb=30 | 72 | 32 | 22 | 61 | 63,8 |
+| ByteTrack, tb=60 | 71 | 30 | 21 | 61 | 62,7 |
+| BoT-SORT, tb=30 | 67 | 26 | 18 | 81 | 57,0 |
+| BoT-SORT, tb=60 | 67 | 26 | 18 | 79 | 57,3 |
+
+![Şekil 8.3. ByteTrack ve BoT-SORT karşılaştırması](../../results/figures/takip_tracker_karsilastirma.png)
+
+*Şekil 8.3. Video başına benzersiz ID, kısa iz, parçalanma ve FPS (YOLO11n, `best.pt`).*
+
+Pozitif videoların çoğunda yalnızca bir ya da iki drone bulunduğu hâlde 9 videoda toplam 67–72 benzersiz ID üretilmesi, kimlik değişimlerinin ve kısa ömürlü yanlış pozitif izlerinin önemli olduğunu gösterir. BoT-SORT pozitif videolarda biraz daha az parçalanma üretmiştir (18'e karşı 22). Fark büyük ölçüde `ek_iki_drone_bulutlu` videosundan gelir (3'e karşı 8). Buna karşılık `yeni_iki_drone_cimen_onunde` videosunda tersine daha çok parçalanmıştır (5'e karşı 1) ve kuş sürüsünde çok daha fazla kısa iz açmıştır (57'ye karşı 26). Kamera hareketi telafisi nedeniyle ≈%10 daha yavaştır. `track_buffer` değerini 30'dan 60'a çıkarmak sonuçları neredeyse hiç değiştirmemiştir; kimlik kopmalarının çoğu kısa süreli kayıplardan değil, uzun süre tespit edilemeyen hedeflerden kaynaklanmaktadır. Bu sonuçlar, daha hızlı ve daha öngörülebilir olan ByteTrack'in varsayılan takipçi olarak seçilmesini (§6.5) desteklemektedir.
+
+### 8.4 Hata analizi
+
+**(a) Yanlış pozitif: kuş ve yapılar drone sanılıyor.** En sık hata türüdür. Kuşlar, uzaktan bakıldığında koyu, küçük ve kanatlı bir siluet olarak drone'a çok benzer. Kuş sürüsü videosunda YOLO11n + ByteTrack 39 benzersiz ID açmıştır. YOLO11s ayrıca ev çatıları gibi sabit, kenarları belirgin yapıları da zaman zaman drone olarak işaretlemektedir (Şekil 8.4). *Olası çözümler:* eğitim setine zor negatif (kuş, uçak, çatı) görüntüleri eklemek; kuş sınıfı ekleyerek iki sınıflı eğitim yapmak; takip düzeyinde birkaç kareden kısa ömürlü izleri göstermemek (en az N kare doğrulama).
+
+![Şekil 8.4. Yanlış pozitif örnekleri](../../results/figures/takip_hata_yanlis_pozitif.png)
+
+*Şekil 8.4. Sol: kuş sürüsünde ekip YOLO11n'in bir kuşu drone sanması. Sağ: YOLO11s'in ev çatısını drone sanması.*
+
+**(b) Kaçırma: küçük ve uzak dronelar.** Görüntüde birkaç piksel boyutuna inen dronelar, özellikle doku açısından zengin (çimen, ağaç, tarla) bir arka plan önünde, ekip modelleri tarafından sıklıkla kaçırılmaktadır (Şekil 8.5; Tablo 8.2'de `ek_kucuk_drone_uzak` için %30,2 ve %18,4). *Olası çözümler:* daha büyük giriş boyutu (`imgsz=960` ya da 1280); görüntüyü parçalara bölerek tespit (SAHI); P2 ölçekli küçük nesne başlığı; daha fazla küçük nesne örneği.
+
+![Şekil 8.5. Kaçırma örnekleri](../../results/figures/takip_hata_kacirma.png)
+
+*Şekil 8.5. Sol: zemine yakın küçük drone sürüsünde ekip YOLO11n hiçbir drone'u bulamıyor (aynı karede hazır model iki drone buluyor, Şekil 8.2). Sağ: çimen üzerindeki iki küçük drone'u ekip YOLO11s bulamıyor.*
+
+**(c) Kimlik değişimi (ID switch).** Tespit birkaç kare boyunca kesildiğinde ya da kutu boyutu ve konumu hızla değiştiğinde aynı drone yeni bir kimlik alır. Şekil 8.6'da tek drone içeren 4K videoda drone uzakta ve küçükken önce birkaç kare kaçırılmış (bu sırada gölün üzerindeki bir yanlış pozitif ayrı bir iz açmıştır), ardından yeniden bulunduğunda ID 22 almış ve yalnızca ≈11 kare sonra aynı drone ID 23 ile izlenmeye başlanmıştır. Drone görüntüden çıkıp geri girdiğinde de (çatı arkası videosu: ID 6 → 15 → 19) kimlik korunamamaktadır. ByteTrack yalnızca hareket bilgisi kullandığından, uzun kayıplardan sonra hedefi yeniden tanıyamaz. *Olası çözümler:* daha kararlı tespit (yukarıdaki iyileştirmeler); görünüm tabanlı yeniden tanıma (Re-ID; BoT-SORT'ta `with_reid`); kısa izlerin ardışık izlerle birleştirilmesi.
+
+![Şekil 8.6. Kimlik değişimi](../../results/figures/takip_hata_id_degisimi.png)
+
+*Şekil 8.6. `yeni_tek_drone_4k_uzak_yakin` videosunda YOLO11n + ByteTrack. Kare 180'de drone kaçırılmış ve gölde bir yanlış pozitif (ID 13) oluşmuş; kare 192'de drone ID 22 ile, kare 205'te aynı drone ID 23 ile izlenmektedir.*
+
+**(d) Hızlı hareket ve bulanıklık.** Hızlı manevralarda hareket bulanıklığı tespit güvenini düşürür ve iz geçici olarak kopar. Test videolarımızda bu etki ayrıca ölçülmemiştir; ancak kameranın da hareket ettiği sahnelerde (ör. `yeni_tek_drone_4k_uzak_yakin`) kısa iz sayısının yüksek olması (Tablo 8.3'ün kaynağı CSV'de 6 kısa iz) bu yöndedir. *Olası çözüm:* eğitimde bulanıklık artırımı (blur augmentation) ve daha yüksek kare hızı.
+
+### 8.5 Sınırlılıklar
+
+- Test videolarının etiketi yoktur; Tablo 8.2 ve 8.3'teki değerler vekil metriktir ve doğruluk/kesinlik yerine kullanılamaz. Pozitif videolardaki tespitli kare oranı yanlış pozitifleri de içerir.
+- Videolar YouTube'dan alınmış az sayıda (11) kesittir ve olası kullanım senaryolarının tamamını temsil etmez.
+- Hazır modelin eğitim verisi bilinmediğinden, karşılaştırmada veri sızıntısı olasılığı dışlanamaz (§8.2).
+- Takip FPS'i Apple M4 (MPS) üzerinde ölçülmüştür; farklı donanımda değişir.

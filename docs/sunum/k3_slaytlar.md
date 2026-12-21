@@ -72,22 +72,22 @@ flowchart LR
 
 **Başlık:** Takip sonuçları: neyi iyi yapıyor, nerede zorlanıyor
 
-- **Test videoları özeti:** `[TODO: best.pt sonrası]` (Kişi 1'in resmi videoları: video, süre, İHA sayısı, benzersiz ID sayısı, ortalama FPS).
-- **ByteTrack ve BoT-SORT karşılaştırması:** ID değişimi sayısı `[TODO: best.pt sonrası]`, FPS `[TODO: best.pt sonrası]`.
-- **İşleme hızı (Apple M4, MPS):** `[TODO: best.pt sonrası]` FPS (model + takip + çizim + kayıt dahil).
-- **Gözlenen hata türleri** (deneme modeliyle yapılan ön gözlem, `best.pt` ile tekrar test edilecek):
-  - Kuş ve yolcu uçağı drone sanılıyor (yanlış pozitif). Olası çözüm: veri setine zor negatifler eklemek.
+- **Test videoları:** 11 video (9 drone'lu, 2 yalnız kuş), ≈5,6 dk, 720p; etiket yok, vekil metrikler (rapor §8).
+- **Model karşılaştırması (drone'lu videolarda tespitli kare oranı):** hazır HF YOLO11n **%78,5**, ekip YOLO11n %62,6, ekip YOLO11s %62,3. Hazır model özellikle küçük/uzak drone'larda belirgin şekilde daha iyi. Kuş videolarında üçü de %87–95 yanlış alarm veriyor.
+- **ByteTrack ve BoT-SORT (ekip YOLO11n):** drone'lu videolarda parçalanma 22'ye karşı 18, kuş sürüsünde kısa iz 26'ya karşı 57; FPS 63,8'e karşı 57,0. `track_buffer` 30→60 neredeyse fark yaratmıyor. Varsayılan: ByteTrack.
+- **İşleme hızı (Apple M4, MPS):** tespit + takip ≈64 FPS (ByteTrack); yalnız model çıkarımı YOLO11n 109, YOLO11s 66 FPS.
+- **Gözlenen hata türleri** (ekip modeliyle, rapor §8.4):
+  - Kuşlar (ve YOLO11s'te ev çatısı) drone sanılıyor (yanlış pozitif). Olası çözüm: veri setine zor negatifler, kuş sınıfı, kısa izleri bastırma.
   - Küçük ya da uzak drone kaçırılıyor. Olası çözüm: daha büyük `imgsz` ya da SAHI (dilimli çıkarım).
-  - Sahne kesmesinde ya da kadrajdan çıkıp girişte ID değişiyor. Olası çözüm: daha uzun `track_buffer`, BoT-SORT (GMC / Re-ID).
+  - Tespit kesilince ya da kadrajdan çıkıp girişte ID değişiyor. Olası çözüm: daha kararlı tespit, Re-ID.
 
-**Önerilen görsel:** Her hata türü için bir gerçek kare (`best.pt` ile, resmi videolardan):
-- `[GÖRSEL BEKLENİYOR: results/figures/takip_hata_yanlis_pozitif.png]`: kuş/uçak drone sanılıyor.
-- `[GÖRSEL BEKLENİYOR: results/figures/takip_hata_kacirma.png]`: küçük/uzak drone kaçırılıyor.
-- `[GÖRSEL BEKLENİYOR: results/figures/takip_hata_id_degisimi.png]`: aynı İHA'nın iki farklı ID ile görüldüğü ardışık kareler.
-- (İsteğe bağlı) `[GÖRSEL BEKLENİYOR: results/figures/takip_basarili_*.png]`: başarılı takip örneği.
-
-> Not (şefe): Dosya adları önerilir; `k3-takip-gelistirici` farklı adlar üretirse buradaki adlar ona göre güncellenecek. Deneme modeliyle üretilmiş kareler bu slaytta **kullanılmamalı**; kullanılacaksa altına "deneme modeli" notu yazılmalı.
+**Görseller** (ekip modeliyle, test videolarından):
+- `results/figures/takip_model_karsilastirma.png`: üç modelin video başına tespitli kare oranı.
+- `results/figures/takip_hata_yanlis_pozitif.png`: kuş ve ev çatısı drone sanılıyor.
+- `results/figures/takip_hata_kacirma.png`: küçük drone sürüsü ve çimen üzerindeki küçük drone'lar kaçırılıyor.
+- `results/figures/takip_hata_id_degisimi.png`: aynı drone'un ID 22 → ID 23 olması.
+- (İsteğe bağlı) `results/figures/takip_model_ornek_suru.png`: aynı karede üç model.
 
 **Konuşmacı notu:**
-> `[TODO: best.pt sonrası — tablo ve karşılaştırma sayıları buraya; örnek cümle kalıbı: "Test videolarında ortalama ... FPS ile çalıştı; ByteTrack ... , BoT-SORT ... kimlik değişimi yaptı."]`
-> Başarısız örnekleri özellikle göstermek istiyoruz. Ön denemelerde üç tip hata gördük. Birincisi kuş ve uçakların drone sanılması: modelin gökyüzündeki küçük, koyu her nesneye drone deme eğilimi var. Çözüm, eğitime kuş ve uçak içeren negatif örnekler eklemek. İkincisi çok küçük ve uzak drone'ların kaçırılması: 640 piksele küçültülünce drone birkaç piksele iniyor. Daha büyük giriş boyutu ya da görüntüyü dilimleyerek tarama bunu iyileştirebilir. Üçüncüsü sahne kesmesinde ya da drone kadrajdan çıkıp girdiğinde kimliğin değişmesi. ByteTrack yalnız konuma baktığı için uzun kayıplarda İHA'yı tanıyamıyor; görünüm bilgisi kullanan Re-ID ya da kamera hareketini telafi eden BoT-SORT burada yardımcı olabilir.
+> 11 test videosunda çalıştırdık. Etiketimiz olmadığı için sonuçları "en az bir tespit olan kare oranı" gibi vekil metriklerle veriyoruz. İlginç bir bulgu: geliştirme sırasında deneme için kullandığımız internetteki hazır model, drone'lu videolarda bizim iki modelimizden de daha sık ve daha yüksek güvenle tespit yapıyor (%78,5'e karşı %62). Fark küçük ve uzak drone'larda büyüyor. Hazır modelin hangi veriyle eğitildiğini bilmediğimiz için bunu "genel olarak daha iyi" diye değil, "bu videolarda daha iyi" diye yorumluyoruz. Bizim için çıkarımı: daha uzun eğitim, daha büyük giriş boyutu ve yer seviyesinden çekilmiş drone görüntüleri. Takipçilerde ByteTrack saniyede yaklaşık 64 kare işliyor; BoT-SORT biraz daha az kimlik kopması yapıyor ama daha yavaş ve kuşlarda çok daha fazla iz açıyor.
+> Başarısız örnekleri özellikle göstermek istiyoruz. Üç tip hata gördük. Birincisi kuşların drone sanılması: modelin gökyüzündeki küçük, koyu her nesneye drone deme eğilimi var. Çözüm, eğitime kuş ve uçak içeren negatif örnekler eklemek. İkincisi çok küçük ve uzak drone'ların kaçırılması: 640 piksele küçültülünce drone birkaç piksele iniyor. Daha büyük giriş boyutu ya da görüntüyü dilimleyerek tarama bunu iyileştirebilir. Üçüncüsü sahne kesmesinde ya da drone kadrajdan çıkıp girdiğinde kimliğin değişmesi. ByteTrack yalnız konuma baktığı için uzun kayıplarda İHA'yı tanıyamıyor; görünüm bilgisi kullanan Re-ID ya da kamera hareketini telafi eden BoT-SORT burada yardımcı olabilir.
