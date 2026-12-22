@@ -1,0 +1,7 @@
+model,kaynak,goruntu,kutu,mAP50,mAP50-95,precision,recall
+yolo11n,drone-vs-bird-v3,1033,509,0.7385,0.4192,0.8206,0.6558
+yolo11n,uav-tv,384,384,0.8945,0.6088,0.9529,0.862
+yolo11s,drone-vs-bird-v3,1033,509,0.746,0.4268,0.801,0.6881
+yolo11s,uav-tv,384,384,0.8978,0.6268,0.942,0.8724
+hazir_hf_yolo11n,drone-vs-bird-v3,1033,509,0.4682,0.2042,0.662,0.4479
+hazir_hf_yolo11n,uav-tv,384,384,0.8634,0.4999,0.8995,0.7924

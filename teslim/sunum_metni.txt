@@ -1,0 +1,95 @@
+İHA Tespit ve Takip — Sunum Metni (3 kişi, sıralı)
+Sıra: Mehmet Ayberk Güneş (slayt 1–3) -> Enes Buğra Damar (slayt 4–6) -> Vahit Furkan Bozdemir (slayt 7–10 + canlı demo). Toplam ~10–12 dk.
+Aynı metin PowerPoint'te konuşmacı notlarındadır (Slayt Gösterisi > Sunucu Görünümü).
+
+======================================================================
+SLAYT 1: Videoda İHA Tespiti ve Takibi
+======================================================================
+[KONUŞMACI: Kişi 1 (Veri) — Mehmet Ayberk Güneş · ~45 sn]
+
+Herkese merhaba. Derin Öğrenme dersi kapsamında videoda insansız hava araçlarını, yani drone'ları tespit eden ve takip eden bir sistem geliştirdik. Tespit için YOLO11 modelini kendi oluşturduğumuz veri setiyle yeniden eğittik, takip için ByteTrack algoritmasını kullandık ve hepsini bir web arayüzünde birleştirdik.
+
+İşi üç parçaya böldük: ben veri tarafını anlatacağım, Enes Buğra modeli ve sonuçları, Vahit Furkan da takibi, arayüzü ve canlı demoyu anlatacak. Kodun tamamı ekranda gördüğünüz GitHub adresinde.
+
+======================================================================
+SLAYT 2: Problem ve sistemin yapısı
+======================================================================
+[KONUŞMACI: Kişi 1 (Veri) — Mehmet Ayberk Güneş · ~60 sn]
+
+Neden İHA tespiti? Drone'lar ucuzladı ve her yerde; ama havalimanı yakınındaki izinsiz uçuşlar, kritik tesislerin gözetlenmesi gibi ciddi riskler de getiriyorlar. Kamera, radar ya da RF'e göre ucuz ve çıktısı doğrudan yorumlanabilir; ama görsel tespit zor, çünkü drone görüntüde çoğu zaman birkaç düzine piksel ve uzaktan bir kuşa çok benziyor. Ayrıca tek karede bulmak yetmiyor; aynı drone'u zaman içinde izlemek gerekiyor.
+
+Sistemimiz sağdaki gibi: video ya da kameradan gelen her kare YOLO11n modeline giriyor, model kutuları buluyor; ByteTrack bu kutuları kareler arasında eşleştirip her drone'a kalıcı bir numara veriyor; sonuç web arayüzünde canlı gösteriliyor. Yeni bir mimari önermedik; hazır araçları birleştirip sıradan bir dizüstünde gerçek zamanlı çalışan bir sistem kurduk.
+
+======================================================================
+SLAYT 3: Veri seti: iki kaynak, sızıntısız bölme
+======================================================================
+[KONUŞMACI: Kişi 1 (Veri) — Mehmet Ayberk Güneş · ~60 sn]
+
+Veri setini Roboflow'daki iki açık lisanslı kaynaktan oluşturduk. İlki Drone vs Bird; kuş da içeriyor ama görüntüler çoğunlukla yakın çekim. Gerçek gözetimde drone genelde uzakta ve küçük olduğu için UAV_tv'den bir alt küme ekledik. Her şeyi tek sınıfa indirdik; kuş kutularını sildik ama kuşlu görüntüleri boş arka plan olarak tuttuk ki model kuşu drone sanmamayı öğrensin.
+
+Sonuçta 12.322 görüntü ve 8.627 drone kutusu var; 640 piksele ölçeklendiğinde kutuların yaklaşık %44'ü küçük nesne. İki önemli temizlik yaptık: birincisi, aynı videonun ardışık kareleri hem eğitimde hem testte olursa sonuçlar yapay olarak yüksek çıkar; bu yüzden bölmeyi video bazında yaptık. İkincisi, UAV_tv karelerindeki ekran yazılarını ve nişangâhı sildik ki model drone yerine bu yazıları ipucu olarak öğrenmesin. Şimdi sözü modeli anlatmak üzere Enes Buğra'ya bırakıyorum.
+
+======================================================================
+SLAYT 4: Yöntem: YOLO11 ince ayarı
+======================================================================
+[KONUŞMACI: Kişi 2 (Model) — Enes Buğra Damar · ~60 sn]
+
+Tespit için YOLO11 ailesinden iki model denedik: en küçük olan nano, yani n, ve bir üst boy small, yani s. s modeli yaklaşık 3,6 kat daha fazla parametreye sahip. İkisini de sıfırdan eğitmedik; COCO veri setinde önceden eğitilmiş ağırlıklardan başlayıp tek sınıf olan drone için ince ayar yaptık.
+
+Adil bir karşılaştırma için iki modeli birebir aynı ayarlarla, Colab'da T4 GPU üzerinde 50 epoch eğittik; her biri iki saat civarı sürdü. Ultralytics optimizatörü otomatik seçti: AdamW, öğrenme oranı 0,002. Sağdaki eğrilerde eğitim ve doğrulama kayıplarının birlikte düştüğünü görüyorsunuz; aşırı öğrenme yok. En iyi sonuç son epoch'lara denk geldi, yani daha uzun eğitim biraz daha kazanç sağlayabilirdi.
+
+======================================================================
+SLAYT 5: Test sonuçları: s biraz iyi, n çok hızlı
+======================================================================
+[KONUŞMACI: Kişi 2 (Model) — Enes Buğra Damar · ~60 sn]
+
+Sonuçları eğitimde hiç kullanılmayan test kümesinde ölçtük: 1.417 görüntü, 893 drone kutusu. Grafikte görüldüğü gibi s modeli n'den biraz daha iyi: mAP50'de yalnızca 0,6 puan, daha sıkı ölçüt olan mAP50-95'te 1,4 puan fark var. Hassasiyet yaklaşık 0,89: model bir şeye drone dediğinde çoğunlukla haklı. Duyarlılık 0,73 civarında, yani asıl zayıflık kaçırma.
+
+Hızda ise fark büyük: n saniyede 109 kare, s 66 kare işliyor; n yaklaşık 1,7 kat hızlı. Takip ve görselleştirme de kare başına zaman harcadığı için, bu kadar küçük bir doğruluk farkına karşılık sistemde n modelini kullanmaya karar verdik.
+
+======================================================================
+SLAYT 6: Hata analizi: kaynak belirleyici
+======================================================================
+[KONUŞMACI: Kişi 2 (Model) — Enes Buğra Damar · ~60 sn]
+
+Hatalara baktığımızda en belirleyici etkenin görüntü kaynağı olduğunu gördük. Çeşitli sahneler, döndürülmüş ve gürültülü kareler içeren Drone vs Bird alt kümesinde mAP50 0,74; UAV_tv'de 0,89.
+
+Şaşırtıcı bir sonuç da şu: küçük nesnelerde başarımın düşük olmasını bekliyorduk, ama değil. Çünkü test kümesindeki küçük drone'ların %91'i, daha tekdüze olan UAV_tv'den geliyor; yani boyut ile kaynak iç içe.
+
+Kaçırılan 215 drone'un 134'ünde model aslında doğru yerde bir kutu bulmuş ama güveni 0,25'in altında kalmış; takipte ByteTrack'in düşük skorlu kutuları kullanması bu yüzden işe yarıyor. Son olarak, silinen ekran yazılarının modele kısayol olup olmadığını test ettik: yanlış alarmların yalnızca %2,6'sı o bölgelerde, bölgenin alanı ise %9; yani bir kısayol bulgusu yok. Şimdi sözü takip ve arayüz için Vahit Furkan'a bırakıyorum.
+
+======================================================================
+SLAYT 7: Takip: ByteTrack ve hareket vektörü
+======================================================================
+[KONUŞMACI: Kişi 3 (Takip & Arayüz) — Vahit Furkan Bozdemir · ~60 sn]
+
+Model her karede drone'u bulur ama hangi kutunun hangi drone olduğunu bilmez; bu işi ByteTrack yapıyor. Kalman filtresi her izin bir sonraki konumunu tahmin ediyor, yüksek skorlu kutular bu tahminlere IoU ile eşleniyor. ByteTrack'in farkı, klasik yöntemlerin attığı düşük skorlu kutuları ikinci bir turda kullanması; az önce gördüğümüz gibi kaçırmaların çoğu zaten düşük güvenli kutulardı. İz kaybolursa yaklaşık bir saniye bekletiliyor, drone geri gelirse aynı numarayla devam ediyor. Kalman'ın hız tahmininden de yarım saniye sonraki konumu gösteren bir hareket oku çizdik.
+
+ByteTrack'i BoT-SORT ile 11 videoda karşılaştırdık: BoT-SORT drone videolarında biraz daha az kimlik kopması yapıyor ama daha yavaş ve kuş videolarında çok daha fazla sahte iz açıyor. Bu yüzden ByteTrack'i seçtik.
+
+======================================================================
+SLAYT 8: Arayüz: canlı yer kontrol istasyonu
+======================================================================
+[KONUŞMACI: Kişi 3 (Takip & Arayüz) — Vahit Furkan Bozdemir · ~45 sn + demo 2 dk]
+
+Sistemi Streamlit ile bir yer kontrol istasyonu gibi tasarladık. Video seçildiği anda işleme başlıyor; gördüğünüz görüntü hazır bir kayıt değil, o anda dizüstünde işleniyor. Her drone'un kutusu, numarası, izi ve hareket oku var; sağda canlı telemetri ve her hedefin hızını, yönünü gösteren bir tablo var. Kaynak olarak arşiv videosu, dosya yükleme ya da webcam seçilebiliyor; güven eşiği, takip algoritması ve model arayüzden değiştirilebiliyor.
+
+[CANLI DEMO — docs/sunum/k3_demo_senaryosu.md: Video A kolay_tek_drone_acik_gokyuzu → hareket oku ve hedef listesi; Video B zor_kucuk_drone_cati_arkasi → eşik 0,25'te karelerin ~%43'ünde bulunuyor, 0,50'de ~%24'e düşüyor. Demo çökerse yedek kayıt k3_demo_yedek.mp4 oynatılır.]
+
+======================================================================
+SLAYT 9: Hazır model: iki farklı sonuç
+======================================================================
+[KONUŞMACI: Kişi 3 (Takip & Arayüz) — Vahit Furkan Bozdemir · ~60 sn]
+
+Geliştirme sırasında deneme için internetten hazır bir drone modeli kullanmıştık. YouTube'dan topladığımız test videolarında bu model drone'ları bizim modelimizden daha sık ve daha yüksek güvenle buldu: drone olan karelerin %78,5'inde, bizimkinde %62,6. Fark özellikle küçük ve uzak drone'larda büyük; alttaki karede görüyorsunuz.
+
+Ama aynı modeli kendi etiketli test kümemizde ölçünce tablo tersine döndü: mAP50 0,60'a karşı bizim modelimizde 0,81. Yani bizim model kendi veri dağılımına iyi uymuş ama yer seviyesinden çekilmiş YouTube sahnelerine daha zayıf genelleniyor; hazır model muhtemelen bu tür görüntülerle eğitilmiş. Videolarda etiket olmadığı için oradaki ölçüm yanlış alarmları da içeriyor. Ortak zayıflık da net: kuşlar üç modelde de çok sık drone sanılıyor.
+
+======================================================================
+SLAYT 10: Sonuç ve gelecek çalışma
+======================================================================
+[KONUŞMACI: Kişi 3 (Takip & Arayüz) — Vahit Furkan Bozdemir · ~45 sn]
+
+Özetlersek: kendi veri setimizle eğittiğimiz YOLO11n modeli test kümesinde 0,81 mAP50'ye ulaştı ve sıradan bir dizüstünde saniyede 100'ün üzerinde kare işliyor. ByteTrack ile her drone'a kalıcı bir numara verip hareket yönünü tahmin ediyoruz ve hepsini canlı çalışan bir arayüzde sunuyoruz.
+
+En önemli dersimiz, kendi test kümesinde iyi olan modelin farklı sahnelere aynı şekilde genellenmeyebileceği oldu. Bu yüzden gelecekte daha yüksek giriş çözünürlüğü ve dilimleyerek çıkarım, kuşlar için daha fazla zor negatif örnek ve yer seviyesinden çekilmiş drone görüntüleri eklemeyi öneriyoruz. Kodun tamamı ekrandaki GitHub adresinde. Dinlediğiniz için teşekkürler; sorularınızı alabiliriz.

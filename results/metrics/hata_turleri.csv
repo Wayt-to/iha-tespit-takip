@@ -1,0 +1,4 @@
+model,fp_konum,fp_arka_plan,fn_dusuk_guven,fn_hic
+yolo11n,34,94,134,81
+yolo11s,31,99,118,76
+hazir_hf_yolo11n,75,248,154,183

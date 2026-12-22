@@ -1,0 +1,32 @@
+# SAHİBİ: Kişi 3 (Takip & Arayüz) — app.py'nin "yer kontrol istasyonu" teması
+[theme]
+base = "dark"
+primaryColor = "#39d353"
+backgroundColor = "#040805"
+secondaryBackgroundColor = "#0a160d"
+textColor = "#c8f7d0"
+borderColor = "#1d4d2a"
+showWidgetBorder = true
+showSidebarBorder = true
+baseRadius = "2px"
+buttonRadius = "2px"
+font = "'Share Tech Mono', 'JetBrains Mono', Menlo, Consolas, monospace"
+headingFont = "'Share Tech Mono', 'JetBrains Mono', Menlo, Consolas, monospace"
+codeFont = "'Share Tech Mono', Menlo, monospace"
+linkColor = "#39d353"
+greenColor = "#39d353"
+redColor = "#ff4d4d"
+yellowColor = "#e6c84a"
+metricValueFontSize = "1.6rem"
+dataframeHeaderBackgroundColor = "#0d2414"
+dataframeBorderColor = "#1d4d2a"
+
+[theme.sidebar]
+backgroundColor = "#06100a"
+secondaryBackgroundColor = "#0b1a0f"
+
+[client]
+toolbarMode = "minimal"
+
+[server]
+maxUploadSize = 500
