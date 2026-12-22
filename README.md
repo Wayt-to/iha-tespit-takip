@@ -21,6 +21,7 @@ Videoda insansız hava araçlarını (İHA, drone) **YOLO11** ile tespit eden, *
 - [Kendi modelini eğitmek ve değerlendirmek](#kendi-modelini-eğitmek-ve-değerlendirmek)
 - [Klasör yapısı](#klasör-yapısı)
 - [Kaynaklar ve lisanslar](#kaynaklar-ve-lisanslar)
+- [Ekip](#ekip)
 
 ## Sistem
 
@@ -73,7 +74,7 @@ Eğitilmiş ağırlık dosyaları boyutları nedeniyle Git'te tutulmaz. Bunları
 
 ### Test videoları
 
-Videolar repoda yok. Kendi `.mp4` dosyanı `data/videos/` klasörüne koyabilir ya da arayüzden yükleyebilirsin. Projede kullanılan YouTube kesitlerinin bağlantıları rapordaki kaynakçada (`docs/rapor/04_sonuc_kaynakca.md`) yer alıyor. İndirmek için:
+Videolar repoda yok. Kendi `.mp4` dosyanı `data/videos/` klasörüne koyabilir ya da arayüzden yükleyebilirsin. Projede kullanılan YouTube kesitlerinin bağlantıları [aşağıdaki tabloda](#test-videoları-ve-görsellerin-kaynağı). İndirmek için:
 
 ```bash
 yt-dlp -f "mp4[height<=720]" -o data/videos/ornek.mp4 "<YouTube bağlantısı>"
@@ -226,6 +227,32 @@ docs/sunum/             sunum metinleri ve demo senaryosu
 - **Veri setleri (CC BY 4.0):** [Drone vs Bird Detection v3](https://universe.roboflow.com/drone-detection-project/drone-vs-bird-detection), [uav_tv v10](https://universe.roboflow.com/antiuav-hab1g/uav_tv) (Roboflow Universe)
 
 Tam kaynakça: `docs/rapor/04_sonuc_kaynakca.md`. Ultralytics kütüphanesi AGPL-3.0 lisanslıdır.
+
+### Test videoları ve görsellerin kaynağı
+
+Test videoları eğitimde kullanılmadı; yalnızca takip ve demo için YouTube'dan 30 saniyelik kesitler alındı. Videolar repoda yok. `results/figures/takip_*` görselleri bu videolardan alınmış, sistemin çıktısını gösteren tekil karelerdir ve **yalnızca eğitim amaçlı, atıfla** kullanılmıştır. Hak sahibiyseniz ve kaldırılmasını istiyorsanız bir Issue açmanız yeterli.
+
+| Video (repo içi ad) | Kaynak | Lisans |
+|---|---|---|
+| `kolay_tek_drone_acik_gokyuzu` | [YouTube -iASFN-Xj6c](https://www.youtube.com/watch?v=-iASFN-Xj6c) | CC BY |
+| `negatif_kus_surusu` | [YouTube KLezgwLA_94](https://www.youtube.com/watch?v=KLezgwLA_94) | CC BY |
+| `zor_kucuk_drone_cati_arkasi` | [YouTube urAZW6IM77c](https://www.youtube.com/watch?v=urAZW6IM77c) | Standart YouTube lisansı |
+| `ek_iki_drone_bulutlu` | [YouTube oZjSGuwNfj8](https://www.youtube.com/watch?v=oZjSGuwNfj8) | Standart YouTube lisansı |
+| `ek_kus_ikili_negatif` | [YouTube wZVbPe5HVvg](https://www.youtube.com/watch?v=wZVbPe5HVvg) | Standart YouTube lisansı |
+| `ek_kucuk_drone_uzak` | [YouTube 2gGMJJTsRO0](https://www.youtube.com/watch?v=2gGMJJTsRO0) | Standart YouTube lisansı |
+| `yeni_tek_drone_4k_uzak_yakin` | [YouTube W0Zvscn5cY4](https://www.youtube.com/watch?v=W0Zvscn5cY4) | Standart YouTube lisansı |
+| `yeni_iki_drone_cimen_onunde` | [YouTube Eu5Fh1Xgpd0](https://www.youtube.com/watch?v=Eu5Fh1Xgpd0) | Standart YouTube lisansı |
+| `yeni_suru_kucuk_dronelar` | [YouTube 1Y-3kiM6S_w](https://www.youtube.com/watch?v=1Y-3kiM6S_w) | Standart YouTube lisansı |
+| `yeni_cok_kucuk_drone_cimen` | [YouTube UWI7QV980tU](https://www.youtube.com/watch?v=UWI7QV980tU) | Standart YouTube lisansı |
+| `yeni_tarla_ev_yanlis_pozitif` | [YouTube 5RPgChF6CVg](https://www.youtube.com/watch?v=5RPgChF6CVg) | Standart YouTube lisansı |
+
+## Ekip
+
+| Ad Soyad | Öğrenci No | Rol |
+|---|---|---|
+| Mehmet Ayberk Güneş | 152120211053 | Veri: veri seti, veri analizi, literatür |
+| Enes Buğra Damar | 152120221068 | Model: YOLO11 eğitimi ve değerlendirme |
+| Vahit Furkan Bozdemir | 152120231179 | Takip ve arayüz: ByteTrack, Streamlit |
 
 ---
 

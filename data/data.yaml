@@ -1,0 +1,9 @@
+# Ultralytics veri tanımı — Kişi 1 (Veri), scripts/download_data.py üretir.
+# Görüntüler Git'e girmez: repo dışındaki ../datasets/drone (+ Drive).
+# Roboflow doğrulama klasörü 'valid' adını kullanır.
+path: ../datasets/drone
+train: train/images
+val: valid/images
+test: test/images
+names:
+  0: drone
