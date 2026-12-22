@@ -63,7 +63,12 @@ Elle kurmak istersen: `python -m venv venv`, ortamı etkinleştir, `pip install 
 
 ### Model ağırlıkları
 
-Eğitilmiş ağırlık dosyaları boyutları nedeniyle Git'te tutulmaz. Bunları [Releases](https://github.com/Wayt-to/iha-tespit-takip/releases) sayfasından indirip `models/weights/` klasörüne koy:
+Eğitilmiş ağırlık dosyaları boyutları nedeniyle Git'te tutulmaz; [v1.0 sürümünden](https://github.com/Wayt-to/iha-tespit-takip/releases/tag/v1.0) indirilir:
+
+```bash
+curl -L -o models/weights/best.pt   https://github.com/Wayt-to/iha-tespit-takip/releases/download/v1.0/best.pt
+curl -L -o models/weights/best_s.pt https://github.com/Wayt-to/iha-tespit-takip/releases/download/v1.0/best_s.pt
+```
 
 | Dosya | Model | Test mAP50 | Hız (M4, MPS) |
 |---|---|---|---|
