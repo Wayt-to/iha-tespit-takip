@@ -2,7 +2,7 @@
 
 > **SORUMLU: Kişi 3** · İçerik kaynağı: `docs/rapor/03_sonuclar.md` Bölüm 6–8, `scripts/track.py`, `app.py`.
 > Her slayt: başlık · 3–5 madde · önerilen görsel · konuşmacı notu (~45–60 sn).
-> `[TODO: ...]` ve `[GÖRSEL BEKLENİYOR: ...]` işaretli yerler `best.pt` (Kişi 2) ve resmi test videoları (Kişi 1) gelince doldurulacak. Bu yer tutucular dolmadan sunuma sayı yazılmaz.
+> Sayılar `best.pt` (YOLO11n), `best_s.pt` (YOLO11s) ve `data/videos/` içindeki test videolarıyla ölçülmüştür; kaynakları rapor Bölüm 5 ve 8'dir.
 
 ---
 
@@ -52,7 +52,7 @@ Görselin altına mutlaka şu not yazılmalı: *"Deneme görseli: ekibin modeliy
 
 **Önerilen görsel:**
 1. Sadeleştirilmiş mimari şeması (aşağıdaki Mermaid ya da rapordaki Şekil 7.1'in kısaltılmışı).
-2. `[GÖRSEL BEKLENİYOR: results/figures/takip_arayuz_*.png]`: arayüz ekran görüntüsü (yan panel, canlı görüntü, hedef listesi). `best.pt` seçiliyken alınmalı (üst çubukta "EĞİTİLMİŞ" yazmalı).
+2. `results/figures/takip_arayuz.png`: arayüz ekran görüntüsü (`best.pt` seçili, iki hedef, hareket okları ve hedef listesi dolu; rapor Şekil 7.2).
 
 ```mermaid
 flowchart LR
@@ -74,6 +74,7 @@ flowchart LR
 
 - **Test videoları:** 11 video (9 drone'lu, 2 yalnız kuş), ≈5,6 dk, 720p; etiket yok, vekil metrikler (rapor §8).
 - **Model karşılaştırması (drone'lu videolarda tespitli kare oranı):** hazır HF YOLO11n **%78,5**, ekip YOLO11n %62,6, ekip YOLO11s %62,3. Hazır model özellikle küçük/uzak drone'larda belirgin şekilde daha iyi. Kuş videolarında üçü de %87–95 yanlış alarm veriyor.
+- **Ama etiketli test kümesinde tersi:** mAP50 hazır model 0,60, ekip YOLO11n 0,81, YOLO11s 0,82. Hazır model bizim veri dağılımımızda zayıf, YouTube videolarında güçlü; hangisi "daha iyi" kullanım senaryosuna bağlı.
 - **ByteTrack ve BoT-SORT (ekip YOLO11n):** drone'lu videolarda parçalanma 22'ye karşı 18, kuş sürüsünde kısa iz 26'ya karşı 57; FPS 63,8'e karşı 57,0. `track_buffer` 30→60 neredeyse fark yaratmıyor. Varsayılan: ByteTrack.
 - **İşleme hızı (Apple M4, MPS):** tespit + takip ≈64 FPS (ByteTrack); yalnız model çıkarımı YOLO11n 109, YOLO11s 66 FPS.
 - **Gözlenen hata türleri** (ekip modeliyle, rapor §8.4):
@@ -89,5 +90,5 @@ flowchart LR
 - (İsteğe bağlı) `results/figures/takip_model_ornek_suru.png`: aynı karede üç model.
 
 **Konuşmacı notu:**
-> 11 test videosunda çalıştırdık. Etiketimiz olmadığı için sonuçları "en az bir tespit olan kare oranı" gibi vekil metriklerle veriyoruz. İlginç bir bulgu: geliştirme sırasında deneme için kullandığımız internetteki hazır model, drone'lu videolarda bizim iki modelimizden de daha sık ve daha yüksek güvenle tespit yapıyor (%78,5'e karşı %62). Fark küçük ve uzak drone'larda büyüyor. Hazır modelin hangi veriyle eğitildiğini bilmediğimiz için bunu "genel olarak daha iyi" diye değil, "bu videolarda daha iyi" diye yorumluyoruz. Bizim için çıkarımı: daha uzun eğitim, daha büyük giriş boyutu ve yer seviyesinden çekilmiş drone görüntüleri. Takipçilerde ByteTrack saniyede yaklaşık 64 kare işliyor; BoT-SORT biraz daha az kimlik kopması yapıyor ama daha yavaş ve kuşlarda çok daha fazla iz açıyor.
+> 11 test videosunda çalıştırdık. Etiketimiz olmadığı için sonuçları "en az bir tespit olan kare oranı" gibi vekil metriklerle veriyoruz. İlginç bir bulgu: geliştirme sırasında deneme için kullandığımız internetteki hazır model, drone'lu videolarda bizim iki modelimizden de daha sık ve daha yüksek güvenle tespit yapıyor (%78,5'e karşı %62). Fark küçük ve uzak drone'larda büyüyor. Ama aynı modeli kendi etiketli test kümemizde ölçtüğümüzde tablo tersine dönüyor: mAP50 0,60'a karşı bizim modelimizde 0,81. Yani bizim model kendi veri dağılımımıza iyi uymuş ama YouTube'daki yer seviyesi sahnelere daha zayıf genelleniyor; hazır model ise muhtemelen bu tür görüntülerle eğitilmiş. Bu yüzden "genel olarak daha iyi" değil, "bu videolarda daha iyi" diyoruz. Bizim için çıkarımı: daha uzun eğitim, daha büyük giriş boyutu ve yer seviyesinden çekilmiş drone görüntüleri. Takipçilerde ByteTrack saniyede yaklaşık 64 kare işliyor; BoT-SORT biraz daha az kimlik kopması yapıyor ama daha yavaş ve kuşlarda çok daha fazla iz açıyor.
 > Başarısız örnekleri özellikle göstermek istiyoruz. Üç tip hata gördük. Birincisi kuşların drone sanılması: modelin gökyüzündeki küçük, koyu her nesneye drone deme eğilimi var. Çözüm, eğitime kuş ve uçak içeren negatif örnekler eklemek. İkincisi çok küçük ve uzak drone'ların kaçırılması: 640 piksele küçültülünce drone birkaç piksele iniyor. Daha büyük giriş boyutu ya da görüntüyü dilimleyerek tarama bunu iyileştirebilir. Üçüncüsü sahne kesmesinde ya da drone kadrajdan çıkıp girdiğinde kimliğin değişmesi. ByteTrack yalnız konuma baktığı için uzun kayıplarda İHA'yı tanıyamıyor; görünüm bilgisi kullanan Re-ID ya da kamera hareketini telafi eden BoT-SORT burada yardımcı olabilir.

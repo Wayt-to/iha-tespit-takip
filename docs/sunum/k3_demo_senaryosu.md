@@ -2,7 +2,7 @@
 
 > **SORUMLU: Kişi 3** · Slayt 10'dan sonra yapılır, ardından Slayt 11'e geçilir.
 > Arayüz etiketleri `app.py`'deki gerçek adlarla yazılmıştır (ARŞİV, GÖREV PARAMETRELERİ vb.).
-> `[TODO: ...]` işaretli yerler resmi videolar (Kişi 1) ve `best.pt` (Kişi 2) gelince doldurulacak.
+> Videolar `data/videos/` içindedir (Git'e girmez; kaynaklar `data/videos/KAYNAKLAR.txt`). Adım 5'teki oranlar `best.pt` ile ölçülmüştür (her ikinci kare).
 
 ## 0. Sunumdan önce hazırlık (sunumdan ~15 dk önce)
 
@@ -18,8 +18,9 @@
 | Ekran | Tarayıcı tam ekran, yakınlaştırma %110–125 (arka sıralardan okunsun); bildirimler kapalı. |
 
 **Demo videoları:**
-- **Video A (kolay):** `[TODO: Kişi 1'in "kolay" videosu: tek drone, açık gökyüzü]`
-- **Video B (zor/çoklu):** `[TODO: Kişi 1'in "zor" videosu: küçük-uzak ya da birden fazla drone]`
+- **Video A (kolay):** `kolay_tek_drone_acik_gokyuzu.mp4` (Kişi 1): tek drone, açık gökyüzü. `best.pt` her karede buluyor; kutu, ID ve hareket oku net görünüyor.
+- **Video B (zor):** `zor_kucuk_drone_cati_arkasi.mp4` (Kişi 1): çatı arkasında küçük, uzak drone. Eşiğin etkisi burada en iyi görülüyor.
+- **Video C (isteğe bağlı, yanlış alarm):** `negatif_kus_surusu.mp4`: yalnızca kuş sürüsü; eşik yükseltilince yanlış alarmların azaldığını göstermek için.
 - Resmi videolar ve `best.pt` gelmezse: deneme videoları ve deneme modeli kullanılabilir, ancak bunun **söylenmesi zorunludur** (arayüzün üst çubuğunda zaten "DENEME" etiketi görünür). Deneme modelinin sonuçları ekibin sonucu olarak sunulmaz.
 
 ## 1. Akış (adım adım)
@@ -32,7 +33,7 @@ Toplam hedef: **~2,5 dk**. Süreler yaklaşıktır.
 | 2 | 0:15–0:45 | **Sensör kaynağı → ARŞİV**, **Arşiv kaydı** listesinden **Video A**'yı seç. Ayrıca bir düğmeye basmaya gerek yok; işleme hemen başlar. | "Videoyu seçtiğim anda işleme başlıyor. Gördüğünüz görüntü önceden hazırlanmış bir kayıt değil, şu anda bu bilgisayarda işleniyor. Her İHA'nın kutusu, kimlik numarası ve güven skoru var. Arkasındaki çizgi son 30 karedeki izi gösteriyor. Sağda benzersiz İHA sayısı ve işleme hızı canlı güncelleniyor." |
 | 3 | 0:45–1:05 | Bir İHA'nın üzerindeki oku göster. Sağdaki **HEDEF LİSTESİ**'nde aynı izin satırını göster (İZ, HIZ px/s, YÖN, ROTA). | "Bu ok Kalman filtresinin hız tahmininden geliyor. Ucu, İHA'nın yarım saniye sonra nerede olacağını gösteriyor. Tabloda aynı izin piksel/saniye hızı ve yönü var. Hatırlatayım, bu hareket yönü; burnun baktığı yön değil." |
 | 4 | 1:05–1:20 | Sol panelde **Hareket vektörü** anahtarını **kapat**, birkaç saniye bekle, tekrar **aç**. | "Vektörü kapatınca sadece kutu ve iz kalıyor. Ayar değişince video yeni ayarla baştan işleniyor." |
-| 5 | 1:20–1:50 | **Video B**'ye geç. **Güven eşiği (conf)** kaydırıcısını 0,25'ten **0,50**'ye çek; sonra **0,15**'e indir. | "Zor videoda eşiği yükseltince yanlış alarmlar azalıyor ama uzaktaki İHA'yı kaçırabiliyoruz. Eşiği düşürünce daha çok şey yakalanıyor, yanlış pozitif riski de artıyor. Bu eşik takipçiye de aktarılıyor; eşiğin altındaki kutular sadece var olan bir izi sürdürmek için kullanılıyor." `[TODO: best.pt ile provada gözlenen davranışa göre cümleyi netleştir]` |
+| 5 | 1:20–1:50 | **Video B**'ye geç. **Güven eşiği (conf)** kaydırıcısını 0,25'ten **0,50**'ye çek; sonra **0,15**'e indir. | "Bu videoda drone çok küçük. Eşik 0,25'teyken karelerin yaklaşık %43'ünde buluyoruz; 0,50'ye çıkarınca bu oran %24'e düşüyor, yani uzaktaki İHA'yı kaçırmaya başlıyoruz. 0,15'e indirince %50'ye çıkıyor. Bedeli yanlış alarm: sadece kuş olan bir videoda eşik 0,25'te karelerin %84'ünde bir kuşu drone sanıyoruz, 0,50'de bu %38'e iniyor. Bu eşik takipçiye de aktarılıyor; eşiğin altındaki kutular sadece var olan bir izi sürdürmek için kullanılıyor." (Süre varsa eşik 0,50'deyken **Video C**'ye geçip kuşlardaki farkı göster.) |
 | 6 | 1:50–2:20 | **Sensör kaynağı → CANLI KAMERA**, **Kamera no** = 0, **▶ GÖREVİ BAŞLAT**. Kameraya telefonda açık bir drone videosu ya da fotoğrafı tut. ~10 sn sonra **⏹ GÖREVİ DURDUR**. | "Sistem webcam ile de çalışıyor. Salonda drone uçuramadığımız için telefondaki bir drone görüntüsünü gösteriyorum. Durdurduğumda kayıt korunuyor ve indirilebiliyor." |
 | 7 | 2:20–2:30 | (İsteğe bağlı) **⬇ KAYDI İNDİR** düğmesini göster. Slayt 11'e dön. | "Çıktı tarayıcıda oynayan bir mp4. Şimdi sonuçlara ve sistemin zorlandığı örneklere bakalım." |
 

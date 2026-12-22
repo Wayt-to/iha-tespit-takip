@@ -265,7 +265,9 @@ $$
 
 Ekibin modeliyle yapılan hız ölçümleri §7.4'te verilmiştir.
 
-[GÖRSEL BEKLENİYOR: results/figures/takip_arayuz_*.png — arayüz ekran görüntüsü (kenar çubuğu, canlı takip görüntüsü ve hız/yön tablosu)]
+![Şekil 7.2. Streamlit arayüzü](../../results/figures/takip_arayuz.png)
+
+*Şekil 7.2. Streamlit arayüzü, `best.pt` (ekip YOLO11n) ve ByteTrack ile `ek_iki_drone_bulutlu.mp4` videosu canlı işlenirken. Solda görev parametreleri (güven eşiği, takip algoritması, otomatik döngü, hareket vektörü, model seçimi), ortada canlı görüntü, sağda telemetri ve hedef listesi yer almaktadır. Üst çubukta yüklü modelin ekip modeli olduğu ("EĞİTİLMİŞ") ve MPS cihazı görülmektedir. Görüntüdeki iki İHA'nın kutusu, kimlik numarası, iz çizgisi ve yarım saniye sonraki konumu gösteren hareket oku; tabloda ise aynı izlerin piksel/saniye hızı ve yönü vardır. Ekran görüntüsü headless Chrome ile 1600×1000 piksel pencerede alınmıştır.*
 
 ### 7.4 Çalıştırma ortamı ve hız
 
@@ -343,7 +345,19 @@ Takip kalitesi doğrudan tespit kalitesine bağlı olduğundan, önce üç tespi
 
 *Şekil 8.2. Aynı karede üç model (her görselde soldan sağa: hazır HF YOLO11n, ekip YOLO11n, ekip YOLO11s). Sol üst: çimen üzerinde çok küçük dronelar; sağ üst: zemine yakın küçük drone sürüsü; sol alt: YOLO11s'in ev çatısını drone sanması; sağ alt: kuşların üç model tarafından da drone sanılması.*
 
-**Olası nedenler.** Hazır modelin üstünlüğü için kesin bir açıklama verilemez, çünkü eğitim verisi bilinmemektedir. Olası etkenler: (i) daha uzun eğitim (100 epoch'a karşı 50); (ii) eğitim verisinin bizim test videolarımıza benzeyen yer seviyesinden çekilmiş drone görüntülerini daha çok içermesi. Bizim veri setimizin önemli bir kısmı (UAV_tv) farklı bir dağılımdan gelir ve küçük nesne oranı %43,8'dir (Bölüm 3). (iii) Hazır modelin eğitim verisinde bu videolarla aynı ya da çok benzer kareler bulunması, yani bir veri sızıntısı olasılığı da dışlanamaz. Bu nedenle sonuç, hazır modelin "genel olarak daha iyi" olduğu şeklinde değil, **bu 11 videodaki drone'ları daha sık ve daha yüksek güvenle bulduğu** şeklinde yorumlanmalıdır. Ekibin modelini iyileştirmek için daha uzun eğitim, daha büyük giriş boyutu (`imgsz=960`) ve yer seviyesinden çekilmiş drone görüntüleri eklenmesi önerilir (§8.4).
+4. **Etiketli test kümesinde ise tablo tersine dönmektedir.** Aynı üç model, ekibin veri setinin etiketli test kümesinde (1.417 görüntü, 893 kutu) `scripts/evaluate.py` ile de değerlendirilmiştir (Tablo 8.2b, Bölüm 5.8). Orada hazır model, ekibin iki modelinin de belirgin biçimde gerisindedir. Hazır model daha fazla yanlış pozitif üretmekte (`conf = 0,25`'te 323'e karşı 128) ve daha fazla İHA'yı kaçırmaktadır (duyarlılık 0,623'e karşı 0,759).
+
+*Tablo 8.2b. Etiketli test kümesinde üç model (`results/metrics/metrics.csv`, `kaynak_metrikleri.csv`).*
+
+| Model | mAP50 | mAP50-95 | Precision | Recall | mAP50 (drone-vs-bird v3) | mAP50 (UAV_tv) |
+|---|---|---|---|---|---|---|
+| Hazır HF YOLO11n | 0,600 | 0,290 | 0,779 | 0,556 | 0,468 | 0,863 |
+| Ekip YOLO11n | **0,814** | 0,507 | **0,888** | 0,730 | 0,739 | 0,895 |
+| Ekip YOLO11s | **0,820** | **0,521** | 0,882 | **0,746** | **0,746** | **0,898** |
+
+**İki bulgunun birlikte yorumu.** Hazır model, ekibin veri setinin dağılımından gelen etiketli görüntülerde açıkça daha kötüdür. Buna karşılık bu dağılımın dışında kalan, yer seviyesinden çekilmiş YouTube videolarında drone'ları daha sık ve daha yüksek güvenle bulmaktadır. Bu durum, iki modelin farklı veri dağılımlarına uyum sağladığını göstermektedir. Ekibin modeli kendi veri setine iyi uyum sağlamış, ancak test videolarındaki sahnelere daha zayıf genellenmiştir. Hazır modelin eğitim verisi ise muhtemelen bu videolara daha çok benzemektedir. İki ölçüm de modellerden birinin lehine yanlıdır: test kümesi ekibin modelleriyle aynı dağılımdan gelir, videolardaki ölçüm ise etiketsizdir ve yanlış pozitifleri de içerir. Bu nedenle hangi modelin "daha iyi" olduğu kullanım senaryosuna bağlıdır. Yer seviyesinden gökyüzüne bakan bir kamerayla gerçek zamanlı takip senaryosunda, eldeki videolarda hazır model daha fazla İHA bulmuştur.
+
+**Olası nedenler.** Hazır modelin videolardaki üstünlüğü için kesin bir açıklama verilemez, çünkü eğitim verisi bilinmemektedir. Olası etkenler: (i) daha uzun eğitim (100 epoch'a karşı 50); (ii) eğitim verisinin bizim test videolarımıza benzeyen yer seviyesinden çekilmiş drone görüntülerini daha çok içermesi. Bizim veri setimizin önemli bir kısmı (UAV_tv) farklı bir dağılımdan gelir ve küçük nesne oranı %43,8'dir (Bölüm 3). (iii) Hazır modelin eğitim verisinde bu videolarla aynı ya da çok benzer kareler bulunması, yani bir veri sızıntısı olasılığı da dışlanamaz. Bu nedenle sonuç, hazır modelin "genel olarak daha iyi" olduğu şeklinde değil, **bu 11 videodaki drone'ları daha sık ve daha yüksek güvenle bulduğu** şeklinde yorumlanmalıdır; etiketli test kümesinde ise ekibin modelleri açıkça daha iyidir. Ekibin modelini iyileştirmek için daha uzun eğitim, daha büyük giriş boyutu (`imgsz=960`) ve yer seviyesinden çekilmiş drone görüntüleri eklenmesi önerilir (§8.4).
 
 ### 8.3 ByteTrack ve BoT-SORT karşılaştırması
 
@@ -390,5 +404,5 @@ Pozitif videoların çoğunda yalnızca bir ya da iki drone bulunduğu hâlde 9 
 
 - Test videolarının etiketi yoktur; Tablo 8.2 ve 8.3'teki değerler vekil metriktir ve doğruluk/kesinlik yerine kullanılamaz. Pozitif videolardaki tespitli kare oranı yanlış pozitifleri de içerir.
 - Videolar YouTube'dan alınmış az sayıda (11) kesittir ve olası kullanım senaryolarının tamamını temsil etmez.
-- Hazır modelin eğitim verisi bilinmediğinden, karşılaştırmada veri sızıntısı olasılığı dışlanamaz (§8.2).
+- Hazır modelin eğitim verisi bilinmediğinden, karşılaştırmada veri sızıntısı olasılığı dışlanamaz (§8.2). Tersine, etiketli test kümesi ekibin modelleriyle aynı dağılımdan geldiği için o karşılaştırma da ekibin modellerinin lehinedir (Tablo 8.2b).
 - Takip FPS'i Apple M4 (MPS) üzerinde ölçülmüştür; farklı donanımda değişir.
