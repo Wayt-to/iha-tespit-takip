@@ -1,0 +1,8 @@
+İHA Tespit ve Takip — Grup Üyeleri
+Derin Öğrenme dersi dönem ödevi
+
+1. Mehmet Ayberk Güneş - 152120211053 - Kişi 1: Veri (veri seti, veri analizi, literatür)
+2. Enes Buğra Damar - 152120221068 - Kişi 2: Model (YOLO11 eğitimi ve değerlendirme)
+3. Vahit Furkan Bozdemir - 152120231179 - Kişi 3: Takip ve Arayüz (ByteTrack, Streamlit arayüzü)
+
+Kod: https://github.com/Wayt-to/iha-tespit-takip

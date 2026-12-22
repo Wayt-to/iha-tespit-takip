@@ -1,31 +1,23 @@
 # Bölüm 9–10: Sonuç ve Kaynakça
 
-> **SORUMLU: Ortak** · Gün 7'de birlikte yazılır
+## 9. Sonuç ve Gelecek Çalışmalar
 
-## 9. Sonuç ve Gelecek Çalışmalar (~½–1 sayfa)
-- **Ne yaptık:** 3–4 cümlelik özet
-- **Ana sonuçlar:** mAP50 = __, FPS = __, takipte gözlemler
-- **Sınırlamalar:** veri seti çeşitliliği, küçük nesneler, ID değişimleri
-- **Gelecek çalışmalar:**
-  - Termal kamera verisi (gece tespiti)
-  - Kuş/uçak gibi negatif sınıflar eklemek
-  - SAHI ile küçük nesne tespiti
-  - Jetson gibi gömülü cihazda gerçek zamanlı çalıştırma
-  - Drone türü sınıflandırma
+Bu çalışmada hazır araçlar (Ultralytics YOLO11, ByteTrack, Streamlit) birleştirilerek videoda İHA tespit eden ve takip eden, sıradan bir dizüstünde gerçek zamanlı çalışan bir sistem kurulmuştur. İki açık veri setinden oluşturulan, video bazında sızıntısız bölünmüş tek sınıflı veri setiyle ince ayarlanan YOLO11n, ayrı tutulan test kümesinde 0,814 mAP50 (0,507 mAP50-95) değerine ulaşmış ve Apple M4 üzerinde saniyede yaklaşık 109 kare işlemiştir. YOLO11s yalnızca küçük bir doğruluk artışı (0,820 mAP50) sağlarken yaklaşık 1,7 kat yavaş kaldığından sistemde YOLO11n tercih edilmiştir. Takipte ByteTrack, BoT-SORT'a göre daha hızlı (63,8'e karşı 57,0 FPS) çalışmış ve kuş videolarında daha az sahte iz açmıştır.
+
+**Ana bulgular.** (i) Başarımı nesne boyutundan çok görüntü kaynağı belirlemektedir (Drone vs Bird alt kümesinde 0,739, UAV_tv'de 0,895 mAP50). (ii) Kaçırmaların çoğu, modelin doğru yerde düşük güvenle bulduğu İHA'lardır; ByteTrack'in düşük skorlu kutuları ikinci eşleştirmede kullanması bu nedenle takipte yararlıdır. (iii) Ekran yazılarının kısayol olarak öğrenildiğine dair bir bulgu yoktur. (iv) Hazır bir YOLO11n drone modeli YouTube videolarında daha çok İHA bulurken etiketli test kümesinde belirgin şekilde geride kalmıştır (0,600 mAP50); yani kendi test kümesinde iyi olan bir model farklı sahnelere aynı ölçüde genellenmeyebilmektedir.
+
+**Sınırlılıklar.** Veri seti çeşitliliği sınırlıdır ve yerden çekilmiş geniş açılı sahneler azdır; kuşlar tüm modellerde en sık yanlış alarm kaynağıdır; takip değerlendirmesi etiketsiz videolarda vekil metriklerle (benzersiz ID sayısı, tespit oranı) yapılmıştır.
+
+**Gelecek çalışmalar.**
+- Daha yüksek giriş çözünürlüğü (imgsz = 960) ve dilimleyerek çıkarım (SAHI) ile küçük nesne tespiti
+- Kuşlar ve uçaklar için zor negatif örnekler ya da ayrı negatif sınıflar
+- Yer seviyesinden çekilmiş İHA görüntüleri ve daha uzun eğitim
+- Termal kamera verisiyle gece tespiti
+- Jetson gibi gömülü cihazlarda gerçek zamanlı çalıştırma
+- Etiketli takip videolarıyla MOTA/IDF1 gibi standart takip metrikleri
 
 ## 10. Kaynakça
-> Herkes kullandığı kaynağı **kendi bölümünü yazarken** buraya ekler. Tek format (ör. IEEE).
-
-Önerilen temel kaynaklar:
-- [ ] Redmon vd., "You Only Look Once: Unified, Real-Time Object Detection", CVPR 2016
-- [ ] Ultralytics YOLO11 dokümantasyonu, https://docs.ultralytics.com
-- [ ] Ren vd., "Faster R-CNN", NeurIPS 2015
-- [ ] Carion vd., "End-to-End Object Detection with Transformers (DETR)", ECCV 2020
-- [ ] Bewley vd., "Simple Online and Realtime Tracking (SORT)", ICIP 2016
-- [ ] Wojke vd., "DeepSORT", ICIP 2017
-- [ ] Zhang vd., "ByteTrack: Multi-Object Tracking by Associating Every Detection Box", ECCV 2022
-- [ ] Anti-UAV / Drone-vs-Bird yarışma makaleleri
-- [ ] Kullanılan Roboflow veri setinin atıfı
+> Kaynaklar IEEE biçimindedir ve her bölümde [K1-n], [K2-n], [K3-n] etiketleriyle atıf yapılmıştır. Bölümler arasında yinelenen künyeler ilgili notlarda belirtilmiştir.
 
 ### Kişi 1 (Veri) kaynakları — IEEE
 > `01_giris_veri.md` içinde [K1-n] etiketiyle atıf yapılmıştır; nihai numaralandırma birleştirmede yapılacaktır. Künyeler Crossref/arXiv/resmî sayfalar üzerinden doğrulanmıştır (5 Ara 2026). [K1-20]–[K1-23] künyeleri Kişi 3'ün [K3-6], [K3-7], [K3-1], [K3-2] girdileriyle aynıdır (birleştirmede tekilleştirilecek).

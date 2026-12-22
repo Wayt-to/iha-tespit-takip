@@ -1,12 +1,5 @@
 # Özet
 
-> **SORUMLU: Ortak — en son (Gün 7) yazılır.** ½ sayfa, tek paragraf.
-
-İçerik (her biri 1–2 cümle):
-- Problem: İHA'ların görüntüde otomatik tespiti ve takibi neden önemli
-- Yöntem: YOLO11n'in drone veri setiyle ince ayarı (fine-tune) + ByteTrack ile takip + Streamlit arayüzü
-- Veri: hangi veri seti, kaç görüntü
-- Ana sonuç: test setinde mAP50 = __, Mac'te __ FPS
-- Çıkarım: sistem neyi iyi yapıyor, nerede zorlanıyor
+Bu çalışmada videoda insansız hava araçlarını (İHA) gerçek zamanlı olarak tespit eden ve takip eden bir sistem geliştirilmiştir. İki açık veri setinden (Drone vs Bird Detection v3 ve UAV_tv v10 alt kümesi) video bazında sızıntısız bölünmüş, 12.322 görüntü ve 8.627 kutudan oluşan tek sınıflı bir veri seti hazırlanmış; COCO'da ön eğitimli YOLO11n ve YOLO11s modelleri bu veri setiyle ince ayarlanmıştır. Ayrı tutulan test kümesinde YOLO11n 0,814, YOLO11s 0,820 mAP50 değerine ulaşmış; YOLO11n Apple M4 dizüstünde saniyede 109 kare işlemiştir. Tespitler ByteTrack ile kareler arasında ilişkilendirilmiş, Kalman hız tahmininden hareket yönü çıkarılmış ve sistem canlı çalışan bir Streamlit arayüzünde sunulmuştur. Ek analizler başarımı nesne boyutundan çok görüntü kaynağının belirlediğini, en büyük ortak zayıflığın kuşların İHA sanılması olduğunu ve kendi test kümesinde iyi olan bir modelin farklı sahnelere aynı ölçüde genellenmediğini göstermektedir.
 
 **Anahtar kelimeler:** İHA tespiti, nesne tespiti, YOLO, çoklu nesne takibi, ByteTrack, derin öğrenme
