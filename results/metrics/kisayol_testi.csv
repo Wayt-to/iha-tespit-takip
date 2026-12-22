@@ -1,0 +1,4 @@
+model,fp_toplam_conf025,uavtv_fp,uavtv_fp_hud_bolgesinde,hud_maske_alan_orani,fp_hud_orani
+yolo11n,128,38,1,0.0899,0.0263
+yolo11s,130,49,2,0.0899,0.0408
+hazir_hf_yolo11n,323,22,1,0.0899,0.0455
